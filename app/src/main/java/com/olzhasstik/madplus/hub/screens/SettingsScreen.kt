@@ -46,6 +46,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onHudIdChange: (String) -> Unit,
     onOpenHudLayout: () -> Unit,
+    onOpenManualGearLayout: () -> Unit,
     onChooseTelemetryFolder: () -> Unit,
     onChamyDataCollectionChange: (Boolean) -> Unit,
     onDeleteSharedLapTraces: () -> Unit,
@@ -173,7 +174,7 @@ fun SettingsScreen(
         }
 
         SettingsSection(
-            title = "Manual gearbox",
+            title = "Manual gear controls",
             subtitle = "Record every lap while manual mode is on. With manual mode off, the selected lap can drive automatic gear changes on that track.",
         ) {
             Row(
@@ -183,10 +184,10 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Manual shift buttons", color = HubTextPrimary,
+                    Text("Enable manual shifting buttons", color = HubTextPrimary,
                         style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "Enabling this disables automatic shifting and records each completed lap to JSON.",
+                        "Manual mode disables automatic shifting and records each completed lap to JSON.",
                         color = HubTextTertiary,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -200,6 +201,13 @@ fun SettingsScreen(
                     ),
                 )
             }
+            SectionDivider()
+            PlainRow(
+                title = "Button size, position and opacity",
+                subtitle = "Drag or pinch the controls in the layout editor, or adjust them with sliders.",
+                actionLabel = "Customize",
+                onClick = onOpenManualGearLayout,
+            )
             SectionDivider()
             val selectedCount = manualLaps.count {
                 ManualGearLapStore.selectedId(context, it.trackId) == it.id

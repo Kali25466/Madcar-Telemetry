@@ -104,6 +104,7 @@ class MadPlusVpnService : VpnService() {
         const val ACTION_HAZARD_EDIT = "com.olzhasstik.madplus.HAZARD_EDIT"
         const val ACTION_START_LIGHTS_EDIT = "com.olzhasstik.madplus.START_LIGHTS_EDIT"
         const val ACTION_LEADERBOARD_EDIT = "com.olzhasstik.madplus.LEADERBOARD_EDIT"
+        const val ACTION_MANUAL_GEAR_EDIT = "com.olzhasstik.madplus.MANUAL_GEAR_EDIT"
         const val ACTION_LAYOUT_FINISH = "com.olzhasstik.madplus.LAYOUT_FINISH"
         const val PREF_HUD_ENABLED = "hud_enabled"
         const val PREF_RADAR_ENABLED = "radar_enabled"
@@ -136,6 +137,10 @@ class MadPlusVpnService : VpnService() {
         const val PREF_HAZARD_OPACITY = "hazard_hud_opacity"
         const val PREF_START_LIGHTS_ENABLED = "start_lights_enabled"
         const val PREF_MANUAL_GEAR_ENABLED = "manual_gear_controls_enabled"
+        const val PREF_MANUAL_GEAR_X = "manual_gear_layout_x_fraction"
+        const val PREF_MANUAL_GEAR_Y = "manual_gear_layout_y_fraction"
+        const val PREF_MANUAL_GEAR_SCALE = "manual_gear_controls_scale"
+        const val PREF_MANUAL_GEAR_OPACITY = "manual_gear_controls_opacity"
         const val PREF_START_LIGHTS_X = "start_lights_pos_x"
         const val PREF_START_LIGHTS_Y = "start_lights_pos_y"
         const val PREF_START_LIGHTS_SCALE = "start_lights_scale"
@@ -854,6 +859,31 @@ class MadPlusVpnService : VpnService() {
                         .apply()
                 }
                 showLeaderboard(editMode = true)
+                return START_STICKY
+            }
+            ACTION_MANUAL_GEAR_EDIT -> {
+                manualGearEnabledState = settings.getBoolean(PREF_MANUAL_GEAR_ENABLED, false)
+                if (running) {
+                    setHudEditing(false)
+                    setRadarEditing(false)
+                    setProximityEditing(false)
+                    setLapTimerEditing(false)
+                    setDeltaEditing(false)
+                    setHazardEditing(false)
+                    setLeaderboardEditing(false)
+                    setStartLightsEditing(false)
+                } else {
+                    hideOverlay()
+                    hideRadar()
+                    hideProximity()
+                    hideLapTimer()
+                    hideDelta()
+                    hideHazardHud()
+                    hideLeaderboard()
+                    hideStartLightsHud()
+                }
+                if (manualGearEnabledState) showManualGearControls(editMode = true)
+                else hideManualGearControls()
                 return START_STICKY
             }
             ACTION_OVERLAY_APPLY, ACTION_OVERLAYS_SYNC -> {
@@ -2083,18 +2113,25 @@ class MadPlusVpnService : VpnService() {
         }
     }
 
-    private fun showManualGearControls() {
+    private fun showManualGearControls(editMode: Boolean = false) {
         if (!Settings.canDrawOverlays(this)) {
             MadPlusState.hudPermissionMissing = true
             return
         }
-        if (manualGearControlsOverlay != null) return
+        manualGearControlsOverlay?.let {
+            it.setEditing(editMode)
+            it.refresh()
+            return
+        }
         try {
             manualGearControlsOverlay = com.olzhasstik.madplus.overlay.ManualGearControlsOverlay(
                 this,
                 onUpshift = { manualGearQueue.request(1) },
                 onDownshift = { manualGearQueue.request(-1) },
-            ).also { it.show() }
+            ).also {
+                it.setEditing(editMode)
+                it.show()
+            }
         } catch (error: Exception) {
             manualGearControlsOverlay = null
             Log.e(TAG, "Manual gear controls could not be shown", error)
@@ -2454,6 +2491,7 @@ class MadPlusVpnService : VpnService() {
         setLeaderboardEditing(false)
         setHazardEditing(false)
         setStartLightsEditing(false)
+        manualGearControlsOverlay?.setEditing(false)
         if (running) syncOverlays() else {
             hideOverlay()
             hideRadar()
@@ -2508,6 +2546,7 @@ class MadPlusVpnService : VpnService() {
             hazardWindow?.refresh()
             startLightsWindow?.refresh()
             leaderboardWindow?.refresh()
+            manualGearControlsOverlay?.refresh()
         }
     }
 
@@ -2522,6 +2561,7 @@ class MadPlusVpnService : VpnService() {
             leaderboardWindow?.onConfigurationChanged()
             hazardWindow?.onConfigurationChanged()
             startLightsWindow?.onConfigurationChanged()
+            manualGearControlsOverlay?.refresh()
         }
     }
 

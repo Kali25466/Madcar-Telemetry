@@ -73,7 +73,8 @@ import kotlin.math.roundToInt
 
 enum class OverlayTarget(val label: String) {
     HUD("HUD"), RADAR("Radar"), PROXIMITY("Proximity arrows"), LAP_TIMER("Lap timer"), DELTA("CMRT delta"),
-    LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights")
+    LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights"),
+    MANUAL_GEAR("Manual shift buttons")
 }
 
 @Composable
@@ -98,6 +99,7 @@ fun HudLayoutScreen(
     hazardEnabled: Boolean,
     startLightsEnabled: Boolean,
     leaderboardEnabled: Boolean,
+    manualGearEnabled: Boolean,
     onTargetChange: (OverlayTarget) -> Unit,
     onHudEnabledChange: (Boolean) -> Unit,
     onRadarEnabledChange: (Boolean) -> Unit,
@@ -107,6 +109,7 @@ fun HudLayoutScreen(
     onHazardEnabledChange: (Boolean) -> Unit,
     onStartLightsEnabledChange: (Boolean) -> Unit,
     onLeaderboardEnabledChange: (Boolean) -> Unit,
+    onManualGearEnabledChange: (Boolean) -> Unit,
     overlayPermissionGranted: Boolean,
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
@@ -131,6 +134,7 @@ fun HudLayoutScreen(
         OverlayTarget.HAZARD -> hazardEnabled
         OverlayTarget.START_LIGHTS -> startLightsEnabled
         OverlayTarget.LEADERBOARD -> leaderboardEnabled
+        OverlayTarget.MANUAL_GEAR -> manualGearEnabled
     }
 
 
@@ -149,6 +153,7 @@ fun HudLayoutScreen(
         Triple(OverlayTarget.HAZARD, hazardEnabled, onHazardEnabledChange),
         Triple(OverlayTarget.START_LIGHTS, startLightsEnabled, onStartLightsEnabledChange),
         Triple(OverlayTarget.LEADERBOARD, leaderboardEnabled, onLeaderboardEnabledChange),
+        Triple(OverlayTarget.MANUAL_GEAR, manualGearEnabled, onManualGearEnabledChange),
     ).filter { it.first != OverlayTarget.LEADERBOARD || MadPlusVpnService.FEATURE_HUD_LEADERBOARD }
 
     // Tam ekran yatay sahne: oyun goruntusu arkada. Overlay pencereleri ekranin gercek koordinatlarinda
@@ -282,7 +287,11 @@ fun HudLayoutScreen(
                 )
             } else if (editing) {
                 Text(
-                    "Drag to move · pinch to resize · tap once for options",
+                    if (selectedTarget == OverlayTarget.MANUAL_GEAR) {
+                        "Drag MOVE to position · pinch MOVE to resize"
+                    } else {
+                        "Drag to move · pinch to resize · tap once for options"
+                    },
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xCC0B0F12))
