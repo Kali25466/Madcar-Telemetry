@@ -34,6 +34,7 @@ object MadPlusState {
     var startLightsEditing by mutableStateOf(false)
     var leaderboardVisible by mutableStateOf(false)
     var leaderboardEditing by mutableStateOf(false)
+    var boostEditing by mutableStateOf(false)
 
     /** Overlay penceresindeki ayar dugmesine basilinca artar; yerlesim ekrani sag karti acar. */
     var overlayTuneRequest by mutableStateOf(0)

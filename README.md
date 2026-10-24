@@ -10,6 +10,7 @@ and synchronizes private-lobby state with the server module.
 - Android client in Kotlin and Jetpack Compose
 - Scoped UDP telemetry capture and parsing
 - HUD, lap timing, radar, leaderboard, account, and lobby features
+- Optional tap-to-toggle boost overlay and automatic short-shift gearbox
 - Server-authoritative private lobbies and flag state
 - Offline telemetry and track reconstruction tools
 - Unit tests for core account, networking, lobby, and timing logic
@@ -90,6 +91,15 @@ formats.
 Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
+The optional boost feature rewrites the local vehicle's outgoing velocity state:
+it ramps exponentially to at most 2.5 times the speed at activation over
+1.5 seconds, with the boosted target capped at 103 m/s (it never reduces native
+speed), and only applies while moving forward with at least 75% throttle and no
+significant braking. Automatic shifts use
+redline-relative thresholds (86% up at full throttle, 82% at partial throttle,
+and 92% as an RPM-limit fallback; downshifts begin at 68% under braking.
+Upshifts wait 350 ms and downshifts 250 ms after shift acknowledgment. Boost is
+intended for solo hot-lapping, not shared races.
 
 Do not commit credentials, captured user traffic, generated APKs, build
 directories, or private deployment configuration.

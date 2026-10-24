@@ -3,15 +3,17 @@ package com.olzhasstik.madplus.net
 class AutoGearboxController(
     private val maximumSupportedGear: Int = 6,
     private val redlineRpm: Float = 7_509f,
-    private val shiftCooldownMs: Long = 350L,
+    private val upshiftCooldownMs: Long = 350L,
+    private val downshiftCooldownMs: Long = 250L,
     private val shiftAckTimeoutMs: Long = 1_500L,
-    private val fullThrottleUpshiftRpmFraction: Float = 0.78f,
-    private val partialThrottleUpshiftRpmFraction: Float = 0.75f,
-    private val brakingDownshiftRpmFraction: Float = 0.70f,
+    private val fullThrottleUpshiftRpmFraction: Float = 0.86f,
+    private val partialThrottleUpshiftRpmFraction: Float = 0.82f,
+    private val rpmLimitUpshiftFraction: Float = 0.92f,
+    private val brakingDownshiftRpmFraction: Float = 0.68f,
     private val cornerExitDownshiftRpmFraction: Float = 0.72f,
-    private val accelerationDownshiftRpmFraction: Float = 0.66f,
-    private val coastingDownshiftRpmFraction: Float = 0.55f,
-    private val upshiftRearmRpmFraction: Float = 0.72f,
+    private val accelerationDownshiftRpmFraction: Float = 0.64f,
+    private val coastingDownshiftRpmFraction: Float = 0.54f,
+    private val upshiftRearmRpmFraction: Float = 0.76f,
     private val downshiftRearmRpmFraction: Float = 0.82f,
 ) {
     private var controlledGear: Int? = null
@@ -86,10 +88,6 @@ class AutoGearboxController(
         if (changingGear || clutch >= 0.5f) return current
         val rpmFraction = rpm / redlineRpm
         updateShiftArms(rpmFraction)
-        if (lastShiftMs != Long.MIN_VALUE && nowMs - lastShiftMs < shiftCooldownMs) {
-            return current
-        }
-
         val next = when {
             brake > BRAKE_INPUT_THRESHOLD && downshiftArmed && current > 0 &&
                 rpmFraction <= brakingDownshiftRpmFraction ->
@@ -115,10 +113,18 @@ class AutoGearboxController(
                 upshiftArmed && throttle >= PARTIAL_THROTTLE_THRESHOLD &&
                 rpmFraction >= partialThrottleUpshiftRpmFraction ->
                 current + 1
+            brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
+                upshiftArmed && rpmFraction >= rpmLimitUpshiftFraction ->
+                current + 1
             else -> current
         }
 
         if (next != current) {
+            val shiftCooldownMs =
+                if (next > current) upshiftCooldownMs else downshiftCooldownMs
+            if (lastShiftMs != Long.MIN_VALUE && nowMs - lastShiftMs < shiftCooldownMs) {
+                return current
+            }
             pendingGear = next
             pendingSinceMs = nowMs
             controlledGear = next

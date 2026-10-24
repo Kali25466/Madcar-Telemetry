@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.provider.Settings
+import com.olzhasstik.madplus.overlay.BoostButtonOverlay
 import com.olzhasstik.madplus.overlay.OverlayWindow
 import com.olzhasstik.madplus.radar.RadarTracker
 import com.olzhasstik.madplus.hub.state.LiveRaceBoard
@@ -39,6 +40,7 @@ import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
 import com.olzhasstik.madplus.net.AutoGearboxController
+import com.olzhasstik.madplus.net.BoostController
 import com.olzhasstik.madplus.net.GearboxCapabilityStore
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
@@ -103,6 +105,7 @@ class MadPlusVpnService : VpnService() {
         const val ACTION_HAZARD_EDIT = "com.olzhasstik.madplus.HAZARD_EDIT"
         const val ACTION_START_LIGHTS_EDIT = "com.olzhasstik.madplus.START_LIGHTS_EDIT"
         const val ACTION_LEADERBOARD_EDIT = "com.olzhasstik.madplus.LEADERBOARD_EDIT"
+        const val ACTION_BOOST_EDIT = "com.olzhasstik.madplus.BOOST_EDIT"
         const val ACTION_LAYOUT_FINISH = "com.olzhasstik.madplus.LAYOUT_FINISH"
         const val PREF_HUD_ENABLED = "hud_enabled"
         const val PREF_RADAR_ENABLED = "radar_enabled"
@@ -191,6 +194,11 @@ class MadPlusVpnService : VpnService() {
         const val PREF_LEADERBOARD_Y = "leaderboard_pos_y"
         const val PREF_LEADERBOARD_SCALE = "leaderboard_scale"
         const val PREF_LEADERBOARD_OPACITY = "leaderboard_opacity"
+        const val PREF_BOOST_ENABLED = "boost_button_enabled"
+        const val PREF_BOOST_X = "boost_button_pos_x"
+        const val PREF_BOOST_Y = "boost_button_pos_y"
+        const val PREF_BOOST_SCALE = "boost_button_scale"
+        const val PREF_BOOST_OPACITY = "boost_button_opacity"
 
         
         const val ACTION_OVERLAY_EDIT = "com.olzhasstik.madplus.OVERLAY_EDIT"
@@ -282,15 +290,17 @@ class MadPlusVpnService : VpnService() {
     @Volatile private var hazardEnabledState = true
     @Volatile private var startLightsEnabledState = true
     @Volatile private var leaderboardEnabledState = false
+    @Volatile private var boostEnabledState = false
     private val featureSettingsListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == PREF_HUD_ENABLED || key == PREF_RADAR_ENABLED ||
                 key == PREF_PROXIMITY_ENABLED ||
                 key == PREF_LAP_TIMER_ENABLED || key == PREF_DELTA_ENABLED ||
                 key == PREF_HAZARD_ENABLED || key == PREF_START_LIGHTS_ENABLED ||
-                key == PREF_LEADERBOARD_ENABLED
+                key == PREF_LEADERBOARD_ENABLED || key == PREF_BOOST_ENABLED
             ) {
                 refreshFeatureSettings()
+                if (key == PREF_BOOST_ENABLED) mainHandler.post { syncOverlays() }
             }
             if (key == PREF_CHAMY_DATA_COLLECTION && running) {
                 if (settings.getBoolean(PREF_CHAMY_DATA_COLLECTION, false)) {
@@ -368,6 +378,9 @@ class MadPlusVpnService : VpnService() {
     }
     @Volatile private var leaderboardWindow: OverlayWindow? = null
     private var leaderboardView: LeaderboardView? = null
+    @Volatile private var boostButtonOverlay: BoostButtonOverlay? = null
+    @Volatile private var boostButtonEditing = false
+    private val boostActive = AtomicBoolean(false)
     @Volatile private var classification = emptyList<PhotonClassificationParser.Entry>()
     
     
@@ -633,6 +646,7 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiGear: String? = null
 
     private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
+    private val boostController = BoostController()
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -670,7 +684,8 @@ class MadPlusVpnService : VpnService() {
             ACTION_LAP_TIMER_EDIT,
             ACTION_DELTA_EDIT,
             ACTION_HAZARD_EDIT,
-            ACTION_LEADERBOARD_EDIT -> true
+            ACTION_LEADERBOARD_EDIT,
+            ACTION_BOOST_EDIT -> true
             else -> false
         }
         if (editingOtherOverlay) {
@@ -686,6 +701,32 @@ class MadPlusVpnService : VpnService() {
                 
                 
                 startTelemetryLogging()
+                return START_STICKY
+            }
+            ACTION_BOOST_EDIT -> {
+                if (running) {
+                    setHudEditing(false)
+                    setRadarEditing(false)
+                    setProximityEditing(false)
+                    setLapTimerEditing(false)
+                    setDeltaEditing(false)
+                    setHazardEditing(false)
+                    setLeaderboardEditing(false)
+                } else {
+                    hideOverlay()
+                    hideRadar()
+                    hideProximity()
+                    hideLapTimer()
+                    hideDelta()
+                    hideHazardHud()
+                    hideStartLightsHud()
+                    hideLeaderboard()
+                }
+                if (!boostEnabled()) {
+                    settings.edit().putBoolean(PREF_BOOST_ENABLED, true).apply()
+                    refreshFeatureSettings()
+                }
+                showBoostButton(editMode = true)
                 return START_STICKY
             }
             ACTION_RECORD_STOP -> {
@@ -990,6 +1031,7 @@ class MadPlusVpnService : VpnService() {
         hideProximity()
         hideLapTimer()
         hideDelta()
+        hideBoostButton()
         
         
         hideLeaderboard()
@@ -1206,6 +1248,14 @@ class MadPlusVpnService : VpnService() {
                 SystemClock.elapsedRealtime(),
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
+            )
+            TelemetryParser.applyBoost(
+                udp.raw,
+                udp.payloadOffset,
+                udp.payloadLength,
+                boostController,
+                active = boostEnabledState && boostActive.get(),
+                nowMs = SystemClock.elapsedRealtime(),
             )
         }
         if (isTelemetryCandidate(
@@ -1928,6 +1978,7 @@ class MadPlusVpnService : VpnService() {
     private fun leaderboardEnabled(): Boolean = FEATURE_HUD_LEADERBOARD && leaderboardEnabledState
 
     private fun startLightsEnabled(): Boolean = startLightsEnabledState
+    private fun boostEnabled(): Boolean = boostEnabledState
 
     private fun refreshFeatureSettings() {
         hudEnabledState = settings.getBoolean(PREF_HUD_ENABLED, true)
@@ -1938,6 +1989,7 @@ class MadPlusVpnService : VpnService() {
         hazardEnabledState = settings.getBoolean(PREF_HAZARD_ENABLED, true)
         startLightsEnabledState = settings.getBoolean(PREF_START_LIGHTS_ENABLED, true)
         leaderboardEnabledState = settings.getBoolean(PREF_LEADERBOARD_ENABLED, false)
+        boostEnabledState = settings.getBoolean(PREF_BOOST_ENABLED, false)
     }
 
     private fun showOverlay(editMode: Boolean) {
@@ -2305,6 +2357,47 @@ class MadPlusVpnService : VpnService() {
         localPlayerId = null
     }
 
+    private fun showBoostButton(editMode: Boolean = false) {
+        if (!Settings.canDrawOverlays(this)) return
+        boostButtonOverlay?.let {
+            it.setEditing(editMode)
+            it.refresh()
+            boostButtonEditing = editMode
+            MadPlusState.boostEditing = editMode
+            return
+        }
+        var overlay: BoostButtonOverlay? = null
+        try {
+            val buttonOverlay = BoostButtonOverlay(applicationContext) { active ->
+                boostActive.set(active)
+                if (!active) boostController.reset()
+            }
+            overlay = buttonOverlay
+            buttonOverlay.show(editMode)
+            boostButtonOverlay = buttonOverlay
+            boostButtonEditing = editMode
+            MadPlusState.boostEditing = editMode
+        } catch (error: Exception) {
+            Log.e(TAG, "Boost button could not be shown", error)
+            overlay?.close()
+        }
+    }
+
+    private fun setBoostEditing(editMode: Boolean) {
+        boostButtonEditing = editMode
+        boostButtonOverlay?.setEditing(editMode)
+        MadPlusState.boostEditing = editMode && boostButtonOverlay != null
+    }
+
+    private fun hideBoostButton() {
+        boostActive.set(false)
+        boostController.reset()
+        boostButtonOverlay?.close()
+        boostButtonOverlay = null
+        boostButtonEditing = false
+        MadPlusState.boostEditing = false
+    }
+
     private fun setLapTimerEditing(editMode: Boolean) {
         lapTimerWindow?.setEditing(editMode)
         MadPlusState.lapTimerEditing = editMode && lapTimerWindow != null
@@ -2331,9 +2424,10 @@ class MadPlusVpnService : VpnService() {
             hideLeaderboard()
             hideHazardHud()
             hideStartLightsHud()
+            hideBoostButton()
             MadPlusState.hudPermissionMissing = running &&
                 (hudEnabled() || radarEnabled() || proximityEnabled() || lapTimerEnabled() || deltaEnabled() ||
-                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled())
+                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled() || boostEnabled())
             return
         }
         MadPlusState.hudPermissionMissing = false
@@ -2351,6 +2445,11 @@ class MadPlusVpnService : VpnService() {
         else if (running) showDelta(editMode = false)
         if (!leaderboardEnabled()) hideLeaderboard()
         else if (running || leaderboardWindow != null) showLeaderboard(leaderboardWindow?.editing == true)
+        if (boostEnabled() && (running || boostButtonEditing)) {
+            showBoostButton(editMode = boostButtonEditing)
+        } else {
+            hideBoostButton()
+        }
         remoteHazardState = FlagStateBus.current()
         if (!hazardEnabled()) {
             mainHandler.removeCallbacks(localChatHideRunnable)
@@ -2383,6 +2482,7 @@ class MadPlusVpnService : VpnService() {
         setLeaderboardEditing(false)
         setHazardEditing(false)
         setStartLightsEditing(false)
+        setBoostEditing(false)
         if (running) syncOverlays() else {
             hideOverlay()
             hideRadar()
@@ -2391,6 +2491,7 @@ class MadPlusVpnService : VpnService() {
             hideDelta()
             hideLeaderboard()
             hideHazardHud()
+            hideBoostButton()
             activeStartLightsCue = null
             hideStartLightsHud()
         }
@@ -2401,7 +2502,8 @@ class MadPlusVpnService : VpnService() {
         if (!running && overlayView == null && radarWindow == null && proximityWindow == null &&
             lapTimerWindow == null &&
             deltaWindow == null && leaderboardWindow == null &&
-            hazardWindow == null && startLightsWindow == null && telemetryRecorder == null
+            hazardWindow == null && startLightsWindow == null && boostButtonOverlay == null &&
+            telemetryRecorder == null
         ) stopSelf()
     }
 
@@ -2431,6 +2533,7 @@ class MadPlusVpnService : VpnService() {
             hazardWindow?.refresh()
             startLightsWindow?.refresh()
             leaderboardWindow?.refresh()
+            boostButtonOverlay?.refresh()
         }
     }
 
@@ -2445,6 +2548,7 @@ class MadPlusVpnService : VpnService() {
             leaderboardWindow?.onConfigurationChanged()
             hazardWindow?.onConfigurationChanged()
             startLightsWindow?.onConfigurationChanged()
+            boostButtonOverlay?.onConfigurationChanged()
         }
     }
 

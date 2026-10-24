@@ -35,11 +35,13 @@ fun SettingsScreen(
     appVersion: String,
     telemetryFolderConfigured: Boolean,
     chamyDataCollectionEnabled: Boolean,
+    boostEnabled: Boolean,
     onLanguageChange: (AppLanguage) -> Unit,
     onHudIdChange: (String) -> Unit,
     onOpenHudLayout: () -> Unit,
     onChooseTelemetryFolder: () -> Unit,
     onChamyDataCollectionChange: (Boolean) -> Unit,
+    onBoostEnabledChange: (Boolean) -> Unit,
     onDeleteSharedLapTraces: () -> Unit,
     onDeleteSharedSessionLapTimes: () -> Unit,
 ) {
@@ -146,6 +148,36 @@ fun SettingsScreen(
                 subtitle = strings.hudLayoutDesc,
                 onClick = onOpenHudLayout,
             )
+        }
+
+        SettingsSection(title = "Gameplay") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Boost button",
+                        color = HubTextPrimary,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        "Show a tap-to-toggle boost control during a session. Drag the button to reposition it.",
+                        color = HubTextTertiary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Switch(
+                    checked = boostEnabled,
+                    onCheckedChange = onBoostEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = HubGreen,
+                        checkedTrackColor = HubGreenDim,
+                    ),
+                )
+            }
         }
 
         SettingsSection(title = strings.storage, subtitle = strings.storageDesc) {

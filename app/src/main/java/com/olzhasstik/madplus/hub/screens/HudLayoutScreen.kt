@@ -73,7 +73,7 @@ import kotlin.math.roundToInt
 
 enum class OverlayTarget(val label: String) {
     HUD("HUD"), RADAR("Radar"), PROXIMITY("Proximity arrows"), LAP_TIMER("Lap timer"), DELTA("CMRT delta"),
-    LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights")
+    LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights"), BOOST("Boost button")
 }
 
 @Composable
@@ -98,6 +98,7 @@ fun HudLayoutScreen(
     hazardEnabled: Boolean,
     startLightsEnabled: Boolean,
     leaderboardEnabled: Boolean,
+    boostEnabled: Boolean,
     onTargetChange: (OverlayTarget) -> Unit,
     onHudEnabledChange: (Boolean) -> Unit,
     onRadarEnabledChange: (Boolean) -> Unit,
@@ -107,6 +108,7 @@ fun HudLayoutScreen(
     onHazardEnabledChange: (Boolean) -> Unit,
     onStartLightsEnabledChange: (Boolean) -> Unit,
     onLeaderboardEnabledChange: (Boolean) -> Unit,
+    onBoostEnabledChange: (Boolean) -> Unit,
     overlayPermissionGranted: Boolean,
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
@@ -131,6 +133,7 @@ fun HudLayoutScreen(
         OverlayTarget.HAZARD -> hazardEnabled
         OverlayTarget.START_LIGHTS -> startLightsEnabled
         OverlayTarget.LEADERBOARD -> leaderboardEnabled
+        OverlayTarget.BOOST -> boostEnabled
     }
 
 
@@ -149,6 +152,7 @@ fun HudLayoutScreen(
         Triple(OverlayTarget.HAZARD, hazardEnabled, onHazardEnabledChange),
         Triple(OverlayTarget.START_LIGHTS, startLightsEnabled, onStartLightsEnabledChange),
         Triple(OverlayTarget.LEADERBOARD, leaderboardEnabled, onLeaderboardEnabledChange),
+        Triple(OverlayTarget.BOOST, boostEnabled, onBoostEnabledChange),
     ).filter { it.first != OverlayTarget.LEADERBOARD || MadPlusVpnService.FEATURE_HUD_LEADERBOARD }
 
     // Tam ekran yatay sahne: oyun goruntusu arkada. Overlay pencereleri ekranin gercek koordinatlarinda
@@ -403,6 +407,14 @@ private fun TargetOptions(
     if (selectedTarget == OverlayTarget.HAZARD) {
         Text(
             "Race hazards and flag alerts are shown while joined to a lobby.",
+            color = HubTextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    if (selectedTarget == OverlayTarget.BOOST) {
+        Text(
+            "Tap the button during a session to toggle boost. It only applies with forward motion, " +
+                "at least 75% throttle, and no significant braking.",
             color = HubTextSecondary,
             style = MaterialTheme.typography.bodySmall,
         )

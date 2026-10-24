@@ -104,7 +104,7 @@ class TelemetryParserTest {
     fun autoGearShiftsOneStepAndWaitsForAcknowledgement() {
         val controller = AutoGearboxController()
         val payload = packet().apply {
-            putFloat(this, 39 + 96, 6_100f)
+            putFloat(this, 39 + 96, 6_600f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
@@ -207,7 +207,7 @@ class TelemetryParserTest {
     fun autoGearRetriesUnacknowledgedUpshiftWithoutPermanentlyCappingGearbox() {
         val controller = AutoGearboxController()
         val rawGearSixRequest = packet().apply {
-            putFloat(this, 39 + 96, 6_100f)
+            putFloat(this, 39 + 96, 6_600f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
@@ -269,7 +269,7 @@ class TelemetryParserTest {
     fun rpmGearboxShiftsOneAcknowledgedStepAtATimeWithoutTrackTargets() {
         val controller = AutoGearboxController()
         val request = packet().apply {
-            putFloat(this, 39 + 96, 6_100f)
+            putFloat(this, 39 + 96, 6_600f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
@@ -340,7 +340,7 @@ class TelemetryParserTest {
                 maximumGearLimit = 6,
             ),
         )
-        putFloat(nextStep, 39 + 96, 6_100f)
+        putFloat(nextStep, 39 + 96, 6_600f)
         assertTrue(
             TelemetryParser.applyAutoGear(
                 nextStep,
@@ -386,7 +386,7 @@ class TelemetryParserTest {
             putInt(this, 39 + 112, gear)
         }
 
-        val firstDownshift = brakingPacket(5, 5_200f)
+        val firstDownshift = brakingPacket(5, 5_000f)
         assertTrue(
             TelemetryParser.applyAutoGear(
                 firstDownshift, 0, firstDownshift.size, controller, nowMs = 1_000,
@@ -401,7 +401,7 @@ class TelemetryParserTest {
             ),
         )
 
-        val secondDownshift = brakingPacket(4, 5_200f)
+        val secondDownshift = brakingPacket(4, 5_000f)
         assertTrue(
             TelemetryParser.applyAutoGear(
                 secondDownshift, 0, secondDownshift.size, controller, nowMs = 1_600,
@@ -419,6 +419,7 @@ class TelemetryParserTest {
                 putFloat(this, 39 + 92, 0f)
                 putFloat(this, 39 + 108, throttle)
                 putFloat(this, 39 + 120, steering)
+                putInt(this, 39 + 100, 1)
                 putInt(this, 39 + 112, 5)
             }
             TelemetryParser.applyAutoGear(
@@ -431,10 +432,141 @@ class TelemetryParserTest {
             return readInt(payload, 39 + 112)
         }
 
-        assertEquals(4, chooseGear(5_200f, 0f, 0.5f, 0f))
+        assertEquals(4, chooseGear(5_000f, 0f, 0.5f, 0f))
         assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.5f))
         assertEquals(5, chooseGear(5_300f, 1f, 0f, 0f))
         assertEquals(4, chooseGear(4_000f, 0f, 0f, 0f))
+    }
+
+    @Test
+    fun autoGearUsesHighBandThresholdsAndDistinctShiftDelays() {
+        val controller = AutoGearboxController()
+        fun next(
+            gear: Int,
+            rpm: Float,
+            throttle: Float,
+            brake: Float,
+            nowMs: Long,
+        ) = controller.nextGear(
+            gear = gear,
+            rpm = rpm,
+            throttle = throttle,
+            brake = brake,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(4, next(4, 6_400f, 1f, 0f, 1_000))
+        assertEquals(5, next(4, 6_500f, 1f, 0f, 1_010))
+        assertEquals(5, next(5, 5_200f, 0f, 0f, 1_020))
+        assertEquals(5, next(5, 6_500f, 1f, 0f, 1_300))
+        assertEquals(6, next(5, 6_500f, 1f, 0f, 1_370))
+
+        val rpmLimitGear = AutoGearboxController().nextGear(
+            gear = 2,
+            rpm = 7_000f,
+            throttle = 0.2f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = 1_000,
+        )
+        assertEquals(3, rpmLimitGear)
+
+        val downshiftController = AutoGearboxController()
+        fun downshift(gear: Int, rpm: Float, nowMs: Long) = downshiftController.nextGear(
+            gear = gear,
+            rpm = rpm,
+            throttle = 0f,
+            brake = 0.5f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(3, downshift(4, 5_000f, 2_000))
+        assertEquals(3, downshift(3, 6_400f, 2_010))
+        assertEquals(3, downshift(3, 5_000f, 2_200))
+        assertEquals(2, downshift(3, 5_000f, 2_260))
+    }
+
+    @Test
+    fun boostRampsExponentiallyToTwoPointFiveTimesStartingSpeed() {
+        val controller = BoostController()
+        fun applyAt(nowMs: Long): Float = controller.apply(
+            velocityX = 80f / 3.6f,
+            velocityY = 0f,
+            velocityZ = 0f,
+            throttle = 1f,
+            brake = 0f,
+            direction = 1,
+            engineRunning = true,
+            active = true,
+            nowMs = nowMs,
+        )!!.x
+
+        assertEquals(80f / 3.6f, applyAt(1_000), 0.01f)
+        assertEquals(kotlin.math.sqrt((80f / 3.6f) * (200f / 3.6f)), applyAt(1_750), 0.01f)
+        assertEquals(200f / 3.6f, applyAt(2_500), 0.01f)
+        assertEquals(200f / 3.6f, applyAt(4_000), 0.01f)
+    }
+
+    @Test
+    fun boostRequiresThrottleAndStopsOnBrakeOrRelease() {
+        val controller = BoostController()
+        fun apply(active: Boolean, throttle: Float, brake: Float, nowMs: Long) =
+            controller.apply(
+                velocityX = 20f,
+                velocityY = 0f,
+                velocityZ = 0f,
+                throttle = throttle,
+                brake = brake,
+                direction = 1,
+                engineRunning = true,
+                active = active,
+                nowMs = nowMs,
+            )
+
+        assertNull(apply(active = true, throttle = 0.5f, brake = 0f, nowMs = 0))
+        assertEquals(20f, apply(active = true, throttle = 1f, brake = 0f, nowMs = 100)!!.x)
+        assertNull(apply(active = true, throttle = 1f, brake = 0.2f, nowMs = 200))
+        assertNull(apply(active = false, throttle = 1f, brake = 0f, nowMs = 300))
+    }
+
+    @Test
+    fun boostRewritesOnlyOutgoingVehicleVelocity() {
+        val controller = BoostController()
+        fun boostPacket(): ByteArray = packet().apply {
+            putFloat(this, 39 + 64, 5f)
+            putFloat(this, 39 + 68, 0f)
+            putFloat(this, 39 + 72, 0f)
+            putFloat(this, 39 + 88, 0f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 108, 1f)
+        }
+
+        val firstPacket = boostPacket()
+        assertFalse(
+            TelemetryParser.applyBoost(firstPacket, 0, firstPacket.size, controller, true, 1_000),
+        )
+        val boostedPacket = boostPacket()
+        assertTrue(
+            TelemetryParser.applyBoost(boostedPacket, 0, boostedPacket.size, controller, true, 2_500),
+        )
+        assertEquals(12.5f, readFloat(boostedPacket, 39 + 64), 0.01f)
+        assertEquals(0f, readFloat(boostedPacket, 39 + 68))
+        assertEquals(0f, readFloat(boostedPacket, 39 + 72))
+        assertEquals(4, readInt(boostedPacket, 39 + 112))
     }
 
     private fun packet(
