@@ -9,6 +9,7 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import java.util.concurrent.Executors
+import java.util.UUID
 
 /*
  * Sürüş oturumu geçmişi (Home > Last Session / Recent Telemetry).
@@ -227,8 +228,10 @@ object SessionRecorder {
         throttle: Float,
         brake: Float,
         steering: Float,
+        manualGearCaptureEnabled: Boolean = false,
     ) {
         var pendingTrace: PendingTrace? = null
+        var manualLap: ManualGearLap? = null
         synchronized(lock) {
             var l = live ?: return
             if (!speedMs.isFinite() || speedMs !in 0f..140f ||
@@ -265,6 +268,43 @@ object SessionRecorder {
                 previousFraction > 0.8f && fraction < 0.2f
             if (crossedFinish) {
                 val lapMs = l.pendingLapMs
+                if (l.captureArmed && manualGearCaptureEnabled && lapMs != null &&
+                    l.lapSamples.isNotEmpty()
+                ) {
+                    val firstElapsed = l.lapSamples.first().elapsed
+                    manualLap = ManualGearLap(
+                        id = UUID.randomUUID().toString(),
+                        trackId = trackId,
+                        carId = l.carId ?: carId,
+                        lapTimeMs = lapMs,
+                        recordedAtMs = System.currentTimeMillis(),
+                        samples = l.lapSamples.map { sample ->
+                            ManualGearLapSample(
+                                distance = sample.distance,
+                                elapsedSeconds = (sample.elapsed - firstElapsed).coerceAtLeast(0f),
+                                x = sample.x,
+                                y = sample.y,
+                                z = sample.z,
+                                speedKmh = sample.speedKmh,
+                                rpm = sample.rpm,
+                                throttle = sample.throttle,
+                                brake = sample.brake,
+                                gear = sample.gear,
+                                steering = sample.steering,
+                            )
+                        },
+                        shifts = l.gearShifts.map { shift ->
+                            ManualGearLapShift(
+                                distance = shift.distance,
+                                elapsedSeconds = (shift.elapsed - firstElapsed).coerceAtLeast(0f),
+                                fromGear = shift.fromGear,
+                                toGear = shift.toGear,
+                                speedKmh = shift.speedKmh,
+                                rpm = shift.rpm,
+                            )
+                        },
+                    )
+                }
                 if (l.captureArmed && lapMs != null && lapMs < l.bestTraceMs) {
                     pendingTrace = PendingTrace(
                         sessionId = l.id,
@@ -351,6 +391,15 @@ object SessionRecorder {
                 } catch (error: Exception) {
                     restoreTraceCandidate(candidate)
                     Log.e("MadPlusLapTrace", "Unable to persist local lap trace", error)
+                }
+            }
+        }
+        manualLap?.let { candidate ->
+            traceWriter.execute {
+                try {
+                    ManualGearLapStore.save(context, candidate)
+                } catch (error: Exception) {
+                    Log.e("MadPlusManualGear", "Unable to save manual lap JSON", error)
                 }
             }
         }

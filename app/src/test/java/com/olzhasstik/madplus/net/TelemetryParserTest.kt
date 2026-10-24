@@ -266,7 +266,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun rpmGearboxShiftsOneAcknowledgedStepAtATimeWithoutTrackTargets() {
+    fun selectedLapProfileShiftsOneAcknowledgedStepAtATime() {
         val controller = AutoGearboxController()
         val request = packet().apply {
             putFloat(this, 39 + 96, 6_100f)
@@ -283,6 +283,7 @@ class TelemetryParserTest {
                 payloadLength = request.size,
                 controller = controller,
                 nowMs = 1_000,
+                preferredGearAt = { _, _, _ -> 4 },
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
@@ -304,6 +305,7 @@ class TelemetryParserTest {
                 payloadLength = acknowledged.size,
                 controller = controller,
                 nowMs = 1_100,
+                preferredGearAt = { _, _, _ -> 4 },
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
@@ -318,41 +320,40 @@ class TelemetryParserTest {
             putFloat(this, 39 + 108, 1f)
             putInt(this, 39 + 112, 2)
         }
-        assertFalse(
-            TelemetryParser.applyAutoGear(
-                nextStep,
-                payloadOffset = 0,
-                payloadLength = nextStep.size,
-                controller = controller,
-                nowMs = 1_500,
-                profileKey = "F1_2004",
-                maximumGearLimit = 6,
-            ),
-        )
-        assertFalse(
-            TelemetryParser.applyAutoGear(
-                nextStep,
-                payloadOffset = 0,
-                payloadLength = nextStep.size,
-                controller = controller,
-                nowMs = 1_600,
-                profileKey = "F1_2004",
-                maximumGearLimit = 6,
-            ),
-        )
-        putFloat(nextStep, 39 + 96, 6_100f)
         assertTrue(
             TelemetryParser.applyAutoGear(
                 nextStep,
                 payloadOffset = 0,
                 payloadLength = nextStep.size,
                 controller = controller,
-                nowMs = 1_700,
+                nowMs = 1_500,
+                preferredGearAt = { _, _, _ -> 4 },
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
         )
         assertEquals(3, readInt(nextStep, 39 + 112))
+        val secondAcknowledged = packet().apply {
+            putFloat(this, 39 + 96, 5_000f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 3)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                secondAcknowledged,
+                payloadOffset = 0,
+                payloadLength = secondAcknowledged.size,
+                controller = controller,
+                nowMs = 1_600,
+                preferredGearAt = { _, _, _ -> 4 },
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        assertEquals(3, readInt(secondAcknowledged, 39 + 112))
     }
 
     @Test
@@ -368,6 +369,7 @@ class TelemetryParserTest {
             engineRunning = true,
             changingGear = false,
             nowMs = 1_000,
+            preferredGear = 6,
             profileKey = "F1_1991",
             maximumGearLimit = 5,
         )
@@ -435,6 +437,49 @@ class TelemetryParserTest {
         assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.5f))
         assertEquals(5, chooseGear(5_300f, 1f, 0f, 0f))
         assertEquals(4, chooseGear(4_000f, 0f, 0f, 0f))
+    }
+
+    @Test
+    fun manualGearButtonChangesOnlyOneGearFieldAndWaitsForGameAcknowledgement() {
+        val controller = ManualGearCommandQueue()
+        controller.request(1)
+        val payload = packet().apply {
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 92, 0f)
+            putInt(this, 39 + 112, 4)
+        }
+        assertTrue(
+            TelemetryParser.applyManualGear(
+                payload, 0, payload.size, controller, enabled = true, maximumGear = 6, nowMs = 1_000,
+            ),
+        )
+        assertEquals(5, readInt(payload, 39 + 112))
+        assertEquals(4_500f, readFloat(payload, 39 + 96))
+        assertEquals(0.8f, readFloat(payload, 39 + 108))
+
+        val pending = packet().apply {
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 92, 0f)
+            putInt(this, 39 + 112, 4)
+        }
+        assertTrue(
+            TelemetryParser.applyManualGear(
+                pending, 0, pending.size, controller, enabled = true, maximumGear = 6, nowMs = 1_050,
+            ),
+        )
+        assertEquals(5, readInt(pending, 39 + 112))
+
+        val acknowledged = packet().apply {
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 92, 0f)
+            putInt(this, 39 + 112, 5)
+        }
+        assertFalse(
+            TelemetryParser.applyManualGear(
+                acknowledged, 0, acknowledged.size, controller, enabled = true, maximumGear = 6, nowMs = 1_100,
+            ),
+        )
+        assertEquals(5, readInt(acknowledged, 39 + 112))
     }
 
     private fun packet(
