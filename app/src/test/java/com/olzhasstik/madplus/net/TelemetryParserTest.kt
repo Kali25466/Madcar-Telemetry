@@ -101,43 +101,85 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun fullThrottleRpmHookSets7500WithoutChangingThrottleOrGear() {
+    fun autoGearShiftsOneStepAndWaitsForAcknowledgement() {
+        val controller = AutoGearboxController()
         val payload = packet().apply {
-            putFloat(this, 39 + 96, 6_500f)
+            putFloat(this, 39 + 96, 6_100f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 1f)
         }
 
         assertTrue(
-            TelemetryParser.applyFullThrottleRpmCap(
+            TelemetryParser.applyAutoGear(
                 payload,
                 payloadOffset = 0,
                 payloadLength = payload.size,
+                controller = controller,
+                nowMs = 1_000,
             ),
         )
-        assertEquals(7_500f, readFloat(payload, 39 + 96))
-        assertEquals(4, readInt(payload, 39 + 112))
+        assertEquals(5, readInt(payload, 39 + 112))
         assertEquals(1f, readFloat(payload, 39 + 108))
+
+        val unacknowledged = packet().apply {
+            putFloat(this, 39 + 96, 7_400f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+        }
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                unacknowledged,
+                payloadOffset = 0,
+                payloadLength = unacknowledged.size,
+                controller = controller,
+                nowMs = 1_100,
+            ),
+        )
+        assertEquals(5, readInt(unacknowledged, 39 + 112))
+
+        val acknowledged = packet().apply {
+            putFloat(this, 39 + 96, 5_200f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 5)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                acknowledged,
+                payloadOffset = 0,
+                payloadLength = acknowledged.size,
+                controller = controller,
+                nowMs = 1_200,
+            ),
+        )
+        assertEquals(5, readInt(acknowledged, 39 + 112))
     }
 
     @Test
-    fun fullThrottleRpmHookPreservesRpmBelowFullThrottle() {
+    fun autoGearPreservesRpmAndGearBelowUpshiftThreshold() {
         val payload = packet().apply {
-            putFloat(this, 39 + 96, 7_200f)
+            putFloat(this, 39 + 96, 5_500f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 0.8f)
         }
 
         assertFalse(
-            TelemetryParser.applyFullThrottleRpmCap(
+            TelemetryParser.applyAutoGear(
                 payload,
                 payloadOffset = 0,
                 payloadLength = payload.size,
+                controller = AutoGearboxController(),
+                nowMs = 1_000,
             ),
         )
-        assertEquals(7_200f, readFloat(payload, 39 + 96))
+        assertEquals(5_500f, readFloat(payload, 39 + 96))
         assertEquals(4, readInt(payload, 39 + 112))
         assertEquals(0.8f, readFloat(payload, 39 + 108))
     }
