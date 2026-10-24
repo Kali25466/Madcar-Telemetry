@@ -6,14 +6,8 @@ Selecting a lap in Settings stores that lap ID as the automatic gear profile for
 track. Turn manual mode off to replay the selected lap's gear sequence.
 
 Toggle the manual controls from Settings or the HUD layout overlay list. In the
-layout editor, drag the **+** and **−** buttons independently to position them,
-pinch either button to resize both, and use the scale and opacity sliders for finer
-adjustment. Both buttons are removed when the driving session ends.
-
-While manual mode is active, the outgoing vehicle-state packets keep the selected
-raw gear continuously locked. The game’s automatic gear changes are overwritten;
-only queued button presses change the held gear, one adjacent gear per shift interval.
-This does not suppress RPM or throttle telemetry.
+layout editor, drag the **MOVE** handle to position the controls, pinch it to resize,
+and use the scale and opacity sliders for finer adjustment.
 
 Each file has `schemaVersion: 1` and these top-level fields:
 

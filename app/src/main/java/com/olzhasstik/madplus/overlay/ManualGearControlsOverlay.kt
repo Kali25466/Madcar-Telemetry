@@ -11,6 +11,8 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import com.olzhasstik.madplus.MadPlusVpnService
 import kotlin.math.roundToInt
 
@@ -25,79 +27,178 @@ internal class ManualGearControlsOverlay(
         MadPlusVpnService.PREFS_NAME,
         Context.MODE_PRIVATE,
     )
+    private val density = appContext.resources.displayMetrics.density
+    private var attached = false
     private var editing = false
-    private val upshift = GearButtonWindow(
-        "+", "Upshift", onUpshift,
-        MadPlusVpnService.PREF_MANUAL_GEAR_UP_X,
-        MadPlusVpnService.PREF_MANUAL_GEAR_UP_Y,
-        DEFAULT_X, DEFAULT_UP_Y,
-    )
-    private val downshift = GearButtonWindow(
-        "−", "Downshift", onDownshift,
-        MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_X,
-        MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_Y,
-        DEFAULT_X, DEFAULT_DOWN_Y,
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var dragOriginX = 0
+    private var dragOriginY = 0
+    private lateinit var dragHandle: TextView
+    private lateinit var upButton: Button
+    private lateinit var downButton: Button
+
+    private val controlsDelegate = lazy(LazyThreadSafetyMode.NONE) {
+        LinearLayout(appContext).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(38).toFloat()
+                setColor(0x660B0F12)
+            }
+            dragHandle = TextView(appContext).apply {
+                text = "MOVE"
+                textSize = 9f
+                gravity = Gravity.CENTER
+                setTextColor(0xCCFFFFFF.toInt())
+                contentDescription = "Drag or pinch to resize manual gear controls"
+                setOnTouchListener { _, event ->
+                    if (!editing) return@setOnTouchListener false
+                    scaleDetector.onTouchEvent(event)
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            dragStartX = event.rawX
+                            dragStartY = event.rawY
+                            dragOriginX = params.x
+                            dragOriginY = params.y
+                            true
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            if (!scaleDetector.isInProgress && event.pointerCount == 1) {
+                                val (screenWidth, screenHeight) = screenSize()
+                                params.x = (dragOriginX + event.rawX - dragStartX).roundToInt()
+                                    .coerceIn(0, (screenWidth - params.width).coerceAtLeast(0))
+                                params.y = (dragOriginY + event.rawY - dragStartY).roundToInt()
+                                    .coerceIn(0, (screenHeight - params.height).coerceAtLeast(0))
+                                savePosition(screenWidth, screenHeight)
+                                updateWindow()
+                            }
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            savePosition()
+                            true
+                        }
+                        else -> true
+                    }
+                }
+            }
+            addView(dragHandle, LinearLayout.LayoutParams(dp(58), dp(16)))
+            upButton = gearButton("+", "Upshift", onUpshift)
+            addView(upButton)
+            downButton = gearButton("-", "Downshift", onDownshift)
+            addView(
+                downButton,
+                LinearLayout.LayoutParams(dp(58), dp(58)).apply { topMargin = dp(6) },
+            )
+        }
+    }
+    private val controls: LinearLayout by controlsDelegate
+
+    private val params = WindowManager.LayoutParams(
+        dp(66),
+        dp(150),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.LEFT
+    }
+
+    private val scaleDetector = ScaleGestureDetector(
+        appContext,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                if (!editing || !detector.scaleFactor.isFinite()) return false
+                val scale = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
+                    .coerceIn(MIN_SCALE, MAX_SCALE)
+                preferences.edit()
+                    .putFloat(
+                        MadPlusVpnService.PREF_MANUAL_GEAR_SCALE,
+                        (scale * detector.scaleFactor).coerceIn(MIN_SCALE, MAX_SCALE),
+                    )
+                    .apply()
+                refresh()
+                return true
+            }
+        },
     )
 
     fun show() {
-        if (!Settings.canDrawOverlays(appContext)) return
-        migrateLegacyPosition()
-        try {
-            upshift.show()
-            downshift.show()
-            setEditing(editing)
-        } catch (error: Exception) {
-            hide()
-            throw error
-        }
+        if (attached || !Settings.canDrawOverlays(appContext)) return
+        refresh()
+        windowManager.addView(controls, params)
+        attached = true
     }
 
     fun setEditing(value: Boolean) {
         editing = value
-        upshift.setEditing(value)
-        downshift.setEditing(value)
+        if (this::dragHandle.isInitialized) {
+            dragHandle.visibility = if (value) View.VISIBLE else View.GONE
+        }
+        refresh()
     }
 
     fun refresh() {
-        upshift.refresh()
-        downshift.refresh()
+        if (!controlsDelegate.isInitialized()) return
+        val scale = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
+            .takeIf { it.isFinite() }?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f
+        params.width = (dp(BASE_WIDTH_DP) * scale).roundToInt().coerceAtLeast(1)
+        params.height = (dp(BASE_HEIGHT_DP) * scale).roundToInt().coerceAtLeast(1)
+        params.alpha = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, DEFAULT_OPACITY)
+            .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DEFAULT_OPACITY
+        controls.setPadding(dp(4 * scale), dp(4 * scale), dp(4 * scale), dp(4 * scale))
+        (controls.background as? GradientDrawable)?.cornerRadius = dp(38 * scale).toFloat()
+        dragHandle.textSize = 9f * scale
+        dragHandle.layoutParams = LinearLayout.LayoutParams(dp(58 * scale), dp(16 * scale))
+        upButton.textSize = 28f * scale
+        downButton.textSize = 28f * scale
+        upButton.layoutParams = LinearLayout.LayoutParams(dp(58 * scale), dp(58 * scale))
+        downButton.layoutParams = LinearLayout.LayoutParams(dp(58 * scale), dp(58 * scale)).apply {
+            topMargin = dp(6 * scale)
+        }
+        if (this::dragHandle.isInitialized) {
+            dragHandle.visibility = if (editing) View.VISIBLE else View.GONE
+        }
+        val (screenWidth, screenHeight) = screenSize()
+        val maxX = (screenWidth - params.width).coerceAtLeast(0)
+        val maxY = (screenHeight - params.height).coerceAtLeast(0)
+        params.x = positionFraction(
+            MadPlusVpnService.PREF_MANUAL_GEAR_X,
+            LEGACY_POS_X,
+            maxX,
+            DEFAULT_X,
+        ).times(maxX).roundToInt()
+        params.y = positionFraction(
+            MadPlusVpnService.PREF_MANUAL_GEAR_Y,
+            LEGACY_POS_Y,
+            maxY,
+            DEFAULT_Y,
+        ).times(maxY).roundToInt()
+        updateWindow()
     }
 
     fun hide() {
-        try {
-            upshift.hide()
-        } catch (error: Exception) {
-            android.util.Log.e(TAG, "Unable to hide manual upshift button", error)
-        }
-        try {
-            downshift.hide()
-        } catch (error: Exception) {
-            android.util.Log.e(TAG, "Unable to hide manual downshift button", error)
-        }
+        if (!attached) return
+        windowManager.removeView(controls)
+        attached = false
     }
 
-    private fun migrateLegacyPosition() {
-        if (preferences.contains(MadPlusVpnService.PREF_MANUAL_GEAR_UP_X)) return
-        val oldX = preferences.all[MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_X] as? Int ?: return
-        val oldY = preferences.all[MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_Y] as? Int ?: return
-        val (screenWidth, screenHeight) = screenSize()
-        val buttonSize = dp(BASE_BUTTON_DP)
-        val oldGroupWidth = dp(66)
-        val oldGroupHeight = dp(150)
-        val left = (screenWidth - oldX - oldGroupWidth)
-            .coerceIn(0, (screenWidth - buttonSize).coerceAtLeast(0))
-        val top = (screenHeight - oldY - oldGroupHeight)
-            .coerceIn(0, (screenHeight - buttonSize).coerceAtLeast(0))
-        val maxX = (screenWidth - buttonSize).coerceAtLeast(1)
-        val maxY = (screenHeight - buttonSize).coerceAtLeast(1)
+    private fun savePosition(width: Int? = null, height: Int? = null) {
+        val (screenWidth, screenHeight) = if (width != null && height != null) {
+            width to height
+        } else {
+            screenSize()
+        }
+        val maxX = (screenWidth - params.width).coerceAtLeast(1)
+        val maxY = (screenHeight - params.height).coerceAtLeast(1)
         preferences.edit()
-            .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_UP_X, left.toFloat() / maxX)
-            .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_UP_Y, top.toFloat() / maxY)
-            .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_X, left.toFloat() / maxX)
-            .putFloat(
-                MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_Y,
-                (top + dp(72)).coerceAtMost(maxY).toFloat() / maxY,
-            )
+            .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_X, params.x.toFloat() / maxX)
+            .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_Y, params.y.toFloat() / maxY)
             .apply()
     }
 
@@ -108,22 +209,22 @@ internal class ManualGearControlsOverlay(
         return metrics.widthPixels.coerceAtLeast(1) to metrics.heightPixels.coerceAtLeast(1)
     }
 
-    private inner class GearButtonWindow(
-        label: String,
-        description: String,
-        onClick: () -> Unit,
-        private val xKey: String,
-        private val yKey: String,
-        private val defaultX: Float,
-        private val defaultY: Float,
-    ) {
-        private var attached = false
-        private var dragStartX = 0f
-        private var dragStartY = 0f
-        private var dragOriginX = 0
-        private var dragOriginY = 0
+    private fun positionFraction(key: String, legacyKey: String, max: Int, default: Float): Float {
+        val stored = preferences.all[key] as? Float
+        if (stored != null && stored.isFinite()) return stored.coerceIn(0f, 1f)
+        val legacyOffset = preferences.all[legacyKey] as? Int ?: return default
+        val migrated = ((max - legacyOffset).coerceIn(0, max).toFloat() / max.coerceAtLeast(1))
+            .coerceIn(0f, 1f)
+        preferences.edit().putFloat(key, migrated).apply()
+        return migrated
+    }
 
-        private val button = Button(appContext).apply {
+    private fun updateWindow() {
+        if (attached) windowManager.updateViewLayout(controls, params)
+    }
+
+    private fun gearButton(label: String, description: String, onClick: () -> Unit): Button =
+        Button(appContext).apply {
             text = label
             contentDescription = description
             textSize = 28f
@@ -135,139 +236,21 @@ internal class ManualGearControlsOverlay(
                 setStroke(dp(1), 0xFFB8FFD6.toInt())
             }
             setOnClickListener { if (!editing) onClick() }
-            setOnTouchListener { _, event ->
-                if (!editing) return@setOnTouchListener false
-                scaleDetector.onTouchEvent(event)
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        dragStartX = event.rawX
-                        dragStartY = event.rawY
-                        dragOriginX = params.x
-                        dragOriginY = params.y
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        if (!scaleDetector.isInProgress && event.pointerCount == 1) {
-                            val (width, height) = screenSize()
-                            params.x = (dragOriginX + event.rawX - dragStartX).roundToInt()
-                                .coerceIn(0, (width - params.width).coerceAtLeast(0))
-                            params.y = (dragOriginY + event.rawY - dragStartY).roundToInt()
-                                .coerceIn(0, (height - params.height).coerceAtLeast(0))
-                            savePosition(width, height)
-                            updateWindow()
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        savePosition()
-                        true
-                    }
-                    else -> true
-                }
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
         }
 
-        private val params = WindowManager.LayoutParams(
-            dp(BASE_BUTTON_DP),
-            dp(BASE_BUTTON_DP),
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.LEFT
-        }
-
-        private val scaleDetector = ScaleGestureDetector(
-            appContext,
-            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                override fun onScale(detector: ScaleGestureDetector): Boolean {
-                    if (!editing || !detector.scaleFactor.isFinite()) return false
-                    val scale = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
-                        .takeIf { it.isFinite() }?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f
-                    preferences.edit()
-                        .putFloat(
-                            MadPlusVpnService.PREF_MANUAL_GEAR_SCALE,
-                            (scale * detector.scaleFactor).coerceIn(MIN_SCALE, MAX_SCALE),
-                        )
-                        .apply()
-                    this@ManualGearControlsOverlay.refresh()
-                    return true
-                }
-            },
-        )
-
-        fun show() {
-            if (attached) return
-            refresh()
-            windowManager.addView(button, params)
-            attached = true
-        }
-
-        fun setEditing(value: Boolean) {
-            button.isClickable = !value
-            params.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-            if (attached) updateWindow()
-        }
-
-        fun refresh() {
-            val scale = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
-                .takeIf { it.isFinite() }?.coerceIn(MIN_SCALE, MAX_SCALE) ?: 1f
-            val size = dp(BASE_BUTTON_DP * scale).coerceAtLeast(1)
-            params.width = size
-            params.height = size
-            params.alpha = preferences.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, DEFAULT_OPACITY)
-                .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: DEFAULT_OPACITY
-            button.textSize = 28f * scale
-            val (width, height) = screenSize()
-            val maxX = (width - size).coerceAtLeast(0)
-            val maxY = (height - size).coerceAtLeast(0)
-            params.x = readFraction(xKey, defaultX).times(maxX).roundToInt()
-            params.y = readFraction(yKey, defaultY).times(maxY).roundToInt()
-            updateWindow()
-        }
-
-        fun hide() {
-            if (!attached) return
-            try {
-                windowManager.removeView(button)
-            } finally {
-                attached = false
-            }
-        }
-
-        private fun readFraction(key: String, default: Float): Float =
-            preferences.getFloat(key, default).takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: default
-
-        private fun savePosition(width: Int? = null, height: Int? = null) {
-            val (screenWidth, screenHeight) = if (width != null && height != null) width to height else screenSize()
-            val maxX = (screenWidth - params.width).coerceAtLeast(1)
-            val maxY = (screenHeight - params.height).coerceAtLeast(1)
-            preferences.edit()
-                .putFloat(xKey, params.x.toFloat() / maxX)
-                .putFloat(yKey, params.y.toFloat() / maxY)
-                .apply()
-        }
-
-        private fun updateWindow() {
-            if (attached) windowManager.updateViewLayout(button, params)
-        }
-    }
-
-    private fun dp(value: Int): Int = (value * appContext.resources.displayMetrics.density).roundToInt()
-    private fun dp(value: Float): Int = (value * appContext.resources.displayMetrics.density).roundToInt()
+    private fun dp(value: Int): Int = (value * density).roundToInt()
+    private fun dp(value: Float): Int = (value * density).roundToInt()
 
     private companion object {
-        const val TAG = "ManualGearControls"
-        const val BASE_BUTTON_DP = 58
+        const val BASE_WIDTH_DP = 66
+        const val BASE_HEIGHT_DP = 150
         const val MIN_SCALE = 0.45f
         const val MAX_SCALE = 2f
         const val DEFAULT_OPACITY = 0.85f
-        const val DEFAULT_X = 0.88f
-        const val DEFAULT_UP_Y = 0.62f
-        const val DEFAULT_DOWN_Y = 0.79f
+        const val DEFAULT_X = 0.86f
+        const val DEFAULT_Y = 0.68f
+        const val LEGACY_POS_X = "manual_gear_controls_pos_x"
+        const val LEGACY_POS_Y = "manual_gear_controls_pos_y"
     }
 }
