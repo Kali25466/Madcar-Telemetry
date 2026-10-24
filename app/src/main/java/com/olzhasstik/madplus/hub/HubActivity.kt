@@ -313,25 +313,6 @@ private fun HubRoot(
                 .getBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, false),
         )
     }
-    var manualGearScale by remember {
-        mutableStateOf(
-            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                .getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f),
-        )
-    }
-    var manualGearOpacity by remember {
-        mutableStateOf(
-            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                .getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, 0.85f),
-        )
-    }
-    var manualGearPlaced by remember {
-        mutableStateOf(
-            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                .contains(MadPlusVpnService.PREF_MANUAL_GEAR_X),
-        )
-    }
-    var manualGearEditing by remember { mutableStateOf(false) }
     var leaderboardScale by remember { mutableStateOf(MadPlusPrefs.leaderboardScale(context)) }
     var leaderboardOpacity by remember { mutableStateOf(MadPlusPrefs.leaderboardOpacity(context)) }
     var leaderboardPlaced by remember { mutableStateOf(MadPlusPrefs.isLeaderboardPlaced(context)) }
@@ -407,10 +388,7 @@ private fun HubRoot(
             !MadPlusPrefs.proximityEnabled(context) &&
             !MadPlusPrefs.lapTimerEnabled(context) && !MadPlusPrefs.hazardEnabled(context) &&
             !MadPlusPrefs.startLightsEnabled(context) &&
-            !MadPlusPrefs.leaderboardEnabled(context) && !context.getSharedPreferences(
-                MadPlusVpnService.PREFS_NAME,
-                android.content.Context.MODE_PRIVATE,
-            ).getBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, false)) {
+            !MadPlusPrefs.leaderboardEnabled(context)) {
             MadPlusState.hudPermissionMissing = false
             return
         }
@@ -442,7 +420,6 @@ private fun HubRoot(
         
         
         MadPlusVpnService.instance?.finishOverlayEditing()
-        manualGearEditing = false
         hudPlaced = MadPlusPrefs.isHudPlaced(context)
         hudScale = MadPlusPrefs.hudScale(context)
         radarPlaced = MadPlusPrefs.isRadarPlaced(context)
@@ -461,13 +438,6 @@ private fun HubRoot(
         leaderboardPlaced = MadPlusPrefs.isLeaderboardPlaced(context)
         leaderboardScale = MadPlusPrefs.leaderboardScale(context)
         leaderboardOpacity = MadPlusPrefs.leaderboardOpacity(context)
-        val manualPrefs = context.getSharedPreferences(
-            MadPlusVpnService.PREFS_NAME,
-            android.content.Context.MODE_PRIVATE,
-        )
-        manualGearPlaced = manualPrefs.contains(MadPlusVpnService.PREF_MANUAL_GEAR_X)
-        manualGearScale = manualPrefs.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
-        manualGearOpacity = manualPrefs.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, 0.85f)
     }
 
     val vpnLauncher = rememberLauncherForActivityResult(
@@ -904,10 +874,6 @@ private fun HubRoot(
                             MadPlusVpnService.instance?.requestOverlayRefresh()
                         },
                         onOpenHudLayout = { navController.navigate("hudLayout") },
-                        onOpenManualGearLayout = {
-                            selectedTarget = OverlayTarget.MANUAL_GEAR
-                            navController.navigate("hudLayout")
-                        },
                         onChooseTelemetryFolder = { chooseTelemetryFolder() },
                         onChamyDataCollectionChange = { enabled ->
                             chamyDataCollectionEnabled = enabled
@@ -974,7 +940,6 @@ private fun HubRoot(
                             OverlayTarget.HAZARD -> hazardScale
                             OverlayTarget.START_LIGHTS -> startLightsScale
                             OverlayTarget.LEADERBOARD -> leaderboardScale
-                            OverlayTarget.MANUAL_GEAR -> manualGearScale
                         },
                         opacity = when (selectedTarget) {
                             OverlayTarget.HUD -> hudOpacity
@@ -985,7 +950,6 @@ private fun HubRoot(
                             OverlayTarget.HAZARD -> hazardOpacity
                             OverlayTarget.START_LIGHTS -> startLightsOpacity
                             OverlayTarget.LEADERBOARD -> leaderboardOpacity
-                            OverlayTarget.MANUAL_GEAR -> manualGearOpacity
                         },
                         hudPlaced = when (selectedTarget) {
                             OverlayTarget.HUD -> hudPlaced
@@ -996,7 +960,6 @@ private fun HubRoot(
                             OverlayTarget.HAZARD -> hazardPlaced
                             OverlayTarget.START_LIGHTS -> startLightsPlaced
                             OverlayTarget.LEADERBOARD -> leaderboardPlaced
-                            OverlayTarget.MANUAL_GEAR -> manualGearPlaced
                         },
                         selectedTarget = selectedTarget,
                         editing = when (selectedTarget) {
@@ -1008,7 +971,6 @@ private fun HubRoot(
                             OverlayTarget.HAZARD -> MadPlusState.hazardEditing
                             OverlayTarget.START_LIGHTS -> MadPlusState.startLightsEditing
                             OverlayTarget.LEADERBOARD -> MadPlusState.leaderboardEditing
-                            OverlayTarget.MANUAL_GEAR -> manualGearEditing
                         },
                         hudEnabled = hudEnabled,
                         radarEnabled = radarEnabled,
@@ -1034,7 +996,6 @@ private fun HubRoot(
                         hazardEnabled = hazardEnabled,
                         startLightsEnabled = startLightsEnabled,
                         leaderboardEnabled = leaderboardEnabled,
-                        manualGearEnabled = manualGearEnabled,
                         onTargetChange = { target ->
                             finishPlacement()
                             selectedTarget = target
@@ -1079,14 +1040,6 @@ private fun HubRoot(
                             MadPlusPrefs.setLeaderboardEnabled(context, enabled)
                             applyOverlayPreferences()
                         },
-                        onManualGearEnabledChange = { enabled ->
-                            manualGearEnabled = enabled
-                            context.getSharedPreferences(
-                                MadPlusVpnService.PREFS_NAME,
-                                android.content.Context.MODE_PRIVATE,
-                            ).edit().putBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, enabled).apply()
-                            applyOverlayPreferences()
-                        },
                         overlayPermissionGranted = overlayGranted,
                         onScaleChange = { value ->
                             when (selectedTarget) {
@@ -1121,13 +1074,6 @@ private fun HubRoot(
                                 OverlayTarget.LEADERBOARD -> {
                                     leaderboardScale = value
                                     MadPlusPrefs.setLeaderboardScale(context, value)
-                                }
-                                OverlayTarget.MANUAL_GEAR -> {
-                                    manualGearScale = value
-                                    context.getSharedPreferences(
-                                        MadPlusVpnService.PREFS_NAME,
-                                        android.content.Context.MODE_PRIVATE,
-                                    ).edit().putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, value).apply()
                                 }
                             }
                             MadPlusVpnService.instance?.requestOverlayAppearanceRefresh()
@@ -1166,13 +1112,6 @@ private fun HubRoot(
                                     leaderboardOpacity = value
                                     MadPlusPrefs.setLeaderboardOpacity(context, value)
                                 }
-                                OverlayTarget.MANUAL_GEAR -> {
-                                    manualGearOpacity = value
-                                    context.getSharedPreferences(
-                                        MadPlusVpnService.PREFS_NAME,
-                                        android.content.Context.MODE_PRIVATE,
-                                    ).edit().putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, value).apply()
-                                }
                             }
                             MadPlusVpnService.instance?.requestOverlayAppearanceRefresh()
                         },
@@ -1186,14 +1125,6 @@ private fun HubRoot(
                                 leaderboardEnabled = true
                                 MadPlusPrefs.setLeaderboardEnabled(context, true)
                             }
-                            if (selectedTarget == OverlayTarget.MANUAL_GEAR && !manualGearEnabled) {
-                                manualGearEnabled = true
-                                context.getSharedPreferences(
-                                    MadPlusVpnService.PREFS_NAME,
-                                    android.content.Context.MODE_PRIVATE,
-                                ).edit().putBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, true).apply()
-                            }
-                            manualGearEditing = selectedTarget == OverlayTarget.MANUAL_GEAR
                             val action = when (selectedTarget) {
                                 OverlayTarget.RADAR -> MadPlusVpnService.ACTION_RADAR_EDIT
                                 OverlayTarget.PROXIMITY -> MadPlusVpnService.ACTION_PROXIMITY_EDIT
@@ -1203,7 +1134,6 @@ private fun HubRoot(
                                 OverlayTarget.HAZARD -> MadPlusVpnService.ACTION_HAZARD_EDIT
                                 OverlayTarget.START_LIGHTS -> MadPlusVpnService.ACTION_START_LIGHTS_EDIT
                                 OverlayTarget.LEADERBOARD -> MadPlusVpnService.ACTION_LEADERBOARD_EDIT
-                                OverlayTarget.MANUAL_GEAR -> MadPlusVpnService.ACTION_MANUAL_GEAR_EDIT
                             }
                             if (Settings.canDrawOverlays(context)) {
                                 overlayGranted = true
@@ -1264,22 +1194,6 @@ private fun HubRoot(
                                     leaderboardScale = MadPlusPrefs.leaderboardScale(context)
                                     leaderboardOpacity = MadPlusPrefs.leaderboardOpacity(context)
                                     leaderboardPlaced = false
-                                }
-                                OverlayTarget.MANUAL_GEAR -> {
-                                    val prefs = context.getSharedPreferences(
-                                        MadPlusVpnService.PREFS_NAME,
-                                        android.content.Context.MODE_PRIVATE,
-                                    )
-                                    prefs.edit()
-                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_X)
-                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_Y)
-                                        .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
-                                        .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, 0.85f)
-                                        .apply()
-                                    manualGearScale = 1f
-                                    manualGearOpacity = 0.85f
-                                    manualGearPlaced = false
-                                    MadPlusVpnService.instance?.requestOverlayAppearanceRefresh()
                                 }
                             }
                             MadPlusVpnService.instance?.requestOverlayRefresh()

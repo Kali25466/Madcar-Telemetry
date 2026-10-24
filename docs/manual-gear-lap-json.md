@@ -5,10 +5,6 @@ With **Manual shift buttons** enabled, completed laps are saved locally under
 Selecting a lap in Settings stores that lap ID as the automatic gear profile for its
 track. Turn manual mode off to replay the selected lap's gear sequence.
 
-Toggle the manual controls from Settings or the HUD layout overlay list. In the
-layout editor, drag the **MOVE** handle to position the controls, pinch it to resize,
-and use the scale and opacity sliders for finer adjustment.
-
 Each file has `schemaVersion: 1` and these top-level fields:
 
 | Field | Meaning |
