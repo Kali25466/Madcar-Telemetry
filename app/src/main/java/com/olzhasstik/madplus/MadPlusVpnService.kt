@@ -633,9 +633,6 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiGear: String? = null
 
     private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
-    private val gearboxCapabilityStore by lazy {
-        GearboxCapabilityStore.get(applicationContext)
-    }
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -1199,30 +1196,16 @@ class MadPlusVpnService : VpnService() {
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
             val carId = PhotonPlayerTracker.shared.localCarId
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
-            val trackId = lapTracker.currentTrackId
-            val maximumGearLimit = gearboxCapabilityStore.maximumGearForCar(carId)
-            val profileKey = "${carId?.let { "car-$it" } ?: carClass?.name}:$trackId"
+            val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
+            val profileKey = carId?.let { "car-$it" } ?: carClass?.name
             TelemetryParser.applyAutoGear(
                 udp.raw,
                 udp.payloadOffset,
                 udp.payloadLength,
                 autoGearbox,
                 SystemClock.elapsedRealtime(),
-                preferredGearAt = { x, y, z ->
-                    val position = lapTracker.projectCurrentTrack(x, z, y)
-                    position?.let {
-                        com.olzhasstik.madplus.hub.telemetry.TrackGeometryGearSchedule.preferredGear(
-                            trackId = trackId,
-                            distanceFraction = it.distanceFromFinish / it.ringLength,
-                            carClass = carClass,
-                        )
-                    }
-                },
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
-                onUnsupportedGear = { actualGear ->
-                    gearboxCapabilityStore.recordUnsupportedGear(carId, actualGear)
-                },
             )
         }
         if (isTelemetryCandidate(

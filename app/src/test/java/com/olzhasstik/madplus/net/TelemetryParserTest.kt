@@ -204,7 +204,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun autoGearSupportsRawGearSixAndLearnsRawGearFiveLimitWhenRejected() {
+    fun autoGearRetriesUnacknowledgedUpshiftWithoutPermanentlyCappingGearbox() {
         val controller = AutoGearboxController()
         val rawGearSixRequest = packet().apply {
             putFloat(this, 39 + 96, 6_100f)
@@ -245,7 +245,7 @@ class TelemetryParserTest {
         )
         assertEquals(5, readInt(rejectedRawGearSix, 39 + 112))
 
-        val remainsAtRawGearFive = packet().apply {
+        val retriesRawGearSix = packet().apply {
             putFloat(this, 39 + 96, 7_400f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
@@ -253,20 +253,20 @@ class TelemetryParserTest {
             putFloat(this, 39 + 108, 1f)
             putInt(this, 39 + 112, 5)
         }
-        assertFalse(
+        assertTrue(
             TelemetryParser.applyAutoGear(
-                remainsAtRawGearFive,
+                retriesRawGearSix,
                 payloadOffset = 0,
-                payloadLength = remainsAtRawGearFive.size,
+                payloadLength = retriesRawGearSix.size,
                 controller = controller,
                 nowMs = 3_000,
             ),
         )
-        assertEquals(5, readInt(remainsAtRawGearFive, 39 + 112))
+        assertEquals(6, readInt(retriesRawGearSix, 39 + 112))
     }
 
     @Test
-    fun trackGearScheduleShiftsOneAcknowledgedStepAtATime() {
+    fun rpmGearboxShiftsOneAcknowledgedStepAtATimeWithoutTrackTargets() {
         val controller = AutoGearboxController()
         val request = packet().apply {
             putFloat(this, 39 + 96, 6_100f)
@@ -283,7 +283,6 @@ class TelemetryParserTest {
                 payloadLength = request.size,
                 controller = controller,
                 nowMs = 1_000,
-                preferredGearAt = { _, _, _ -> 4 },
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
@@ -305,7 +304,6 @@ class TelemetryParserTest {
                 payloadLength = acknowledged.size,
                 controller = controller,
                 nowMs = 1_100,
-                preferredGearAt = { _, _, _ -> 4 },
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
@@ -313,21 +311,43 @@ class TelemetryParserTest {
         assertEquals(2, readInt(acknowledged, 39 + 112))
 
         val nextStep = packet().apply {
-            putFloat(this, 39 + 96, 6_200f)
+            putFloat(this, 39 + 96, 5_000f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 1f)
             putInt(this, 39 + 112, 2)
         }
-        assertTrue(
+        assertFalse(
             TelemetryParser.applyAutoGear(
                 nextStep,
                 payloadOffset = 0,
                 payloadLength = nextStep.size,
                 controller = controller,
                 nowMs = 1_500,
-                preferredGearAt = { _, _, _ -> 4 },
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                nextStep,
+                payloadOffset = 0,
+                payloadLength = nextStep.size,
+                controller = controller,
+                nowMs = 1_600,
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        putFloat(nextStep, 39 + 96, 6_100f)
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                nextStep,
+                payloadOffset = 0,
+                payloadLength = nextStep.size,
+                controller = controller,
+                nowMs = 1_700,
                 profileKey = "F1_2004",
                 maximumGearLimit = 6,
             ),
@@ -336,7 +356,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun scheduledGearHonorsFiveGearCarLimit() {
+    fun rpmGearboxHonorsFiveGearCarLimit() {
         val target = AutoGearboxController().nextGear(
             gear = 5,
             rpm = 7_400f,
@@ -348,11 +368,46 @@ class TelemetryParserTest {
             engineRunning = true,
             changingGear = false,
             nowMs = 1_000,
-            preferredGear = 6,
             profileKey = "F1_1991",
             maximumGearLimit = 5,
         )
         assertEquals(5, target)
+    }
+
+    @Test
+    fun brakingDownshiftsStepwiseAfterEachAcknowledgedShift() {
+        val controller = AutoGearboxController()
+        fun brakingPacket(gear: Int, rpm: Float): ByteArray = packet().apply {
+            putFloat(this, 39 + 96, rpm)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0.5f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 0f)
+            putInt(this, 39 + 112, gear)
+        }
+
+        val firstDownshift = brakingPacket(5, 5_200f)
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                firstDownshift, 0, firstDownshift.size, controller, nowMs = 1_000,
+            ),
+        )
+        assertEquals(4, readInt(firstDownshift, 39 + 112))
+
+        val acknowledged = brakingPacket(4, 6_400f)
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                acknowledged, 0, acknowledged.size, controller, nowMs = 1_200,
+            ),
+        )
+
+        val secondDownshift = brakingPacket(4, 5_200f)
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                secondDownshift, 0, secondDownshift.size, controller, nowMs = 1_600,
+            ),
+        )
+        assertEquals(3, readInt(secondDownshift, 39 + 112))
     }
 
     @Test
@@ -376,10 +431,10 @@ class TelemetryParserTest {
             return readInt(payload, 39 + 112)
         }
 
-        assertEquals(4, chooseGear(6_300f, 0f, 0.5f, 0f))
+        assertEquals(4, chooseGear(5_200f, 0f, 0.5f, 0f))
         assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.5f))
         assertEquals(5, chooseGear(5_300f, 1f, 0f, 0f))
-        assertEquals(4, chooseGear(4_400f, 0f, 0f, 0f))
+        assertEquals(4, chooseGear(4_000f, 0f, 0f, 0f))
     }
 
     private fun packet(
