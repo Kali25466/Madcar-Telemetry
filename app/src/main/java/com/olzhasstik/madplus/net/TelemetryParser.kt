@@ -130,11 +130,7 @@ object TelemetryParser {
             ) ?: return@repeat
             val stateEnd = stateStart + VEHICLE_STATE_SIZE
             val gear = readUInt32LE(payload, stateStart + GEAR, stateEnd) ?: return@repeat
-            val rpm = readFloatLE(payload, stateStart + RPM, stateEnd) ?: return@repeat
-            val throttle = readFloatLE(payload, stateStart + THROTTLE, stateEnd) ?: return@repeat
-            val brake = readFloatLE(payload, stateStart + BRAKE, stateEnd) ?: return@repeat
             val clutch = readFloatLE(payload, stateStart + CLUTCH, stateEnd) ?: return@repeat
-            val steering = readFloatLE(payload, stateStart + STEERING, stateEnd) ?: return@repeat
             val direction = readUInt32LE(payload, stateStart + DIRECTION, stateEnd) ?: return@repeat
             val x = readFloatLE(payload, stateStart + POS_X, stateEnd) ?: return@repeat
             val y = readFloatLE(payload, stateStart + POS_Y, stateEnd) ?: return@repeat
@@ -146,11 +142,7 @@ object TelemetryParser {
 
             val targetGear = controller.nextGear(
                 gear = gear,
-                rpm = rpm,
-                throttle = throttle,
-                brake = brake,
                 clutch = clutch,
-                steering = steering,
                 direction = direction,
                 engineRunning = engineRunning,
                 changingGear = changingGear,
