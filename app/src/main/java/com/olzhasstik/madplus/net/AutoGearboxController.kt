@@ -1,7 +1,7 @@
 package com.olzhasstik.madplus.net
 
 class AutoGearboxController(
-    private val maximumSupportedGear: Int = 7,
+    private val maximumSupportedGear: Int = 6,
     private val redlineRpm: Float = 7_509f,
     private val shiftCooldownMs: Long = 350L,
     private val shiftAckTimeoutMs: Long = 1_500L,
@@ -32,7 +32,7 @@ class AutoGearboxController(
         changingGear: Boolean,
         nowMs: Long,
     ): Int? {
-        if (maximumSupportedGear !in 1..7 || gear !in 0..maximumSupportedGear ||
+        if (maximumSupportedGear !in 1..6 || gear !in 0..maximumSupportedGear ||
             !rpm.isFinite() || rpm !in 0f..20_000f ||
             !throttle.isFinite() || throttle !in 0f..1f ||
             !brake.isFinite() || brake !in 0f..1f ||

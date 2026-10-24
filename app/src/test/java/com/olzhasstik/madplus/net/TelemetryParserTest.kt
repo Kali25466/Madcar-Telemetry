@@ -204,65 +204,65 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun autoGearSupportsSeventhGearAndLearnsSixGearLimitWhenRejected() {
+    fun autoGearSupportsRawGearSixAndLearnsRawGearFiveLimitWhenRejected() {
         val controller = AutoGearboxController()
-        val seventhGearRequest = packet().apply {
+        val rawGearSixRequest = packet().apply {
             putFloat(this, 39 + 96, 6_100f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 1f)
-            putInt(this, 39 + 112, 6)
+            putInt(this, 39 + 112, 5)
         }
 
         assertTrue(
             TelemetryParser.applyAutoGear(
-                seventhGearRequest,
+                rawGearSixRequest,
                 payloadOffset = 0,
-                payloadLength = seventhGearRequest.size,
+                payloadLength = rawGearSixRequest.size,
                 controller = controller,
                 nowMs = 1_000,
             ),
         )
-        assertEquals(7, readInt(seventhGearRequest, 39 + 112))
+        assertEquals(6, readInt(rawGearSixRequest, 39 + 112))
 
-        val rejectedSeventhGear = packet().apply {
+        val rejectedRawGearSix = packet().apply {
             putFloat(this, 39 + 96, 7_400f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 1f)
-            putInt(this, 39 + 112, 6)
+            putInt(this, 39 + 112, 5)
         }
         assertFalse(
             TelemetryParser.applyAutoGear(
-                rejectedSeventhGear,
+                rejectedRawGearSix,
                 payloadOffset = 0,
-                payloadLength = rejectedSeventhGear.size,
+                payloadLength = rejectedRawGearSix.size,
                 controller = controller,
                 nowMs = 2_600,
             ),
         )
-        assertEquals(6, readInt(rejectedSeventhGear, 39 + 112))
+        assertEquals(5, readInt(rejectedRawGearSix, 39 + 112))
 
-        val remainsAtSix = packet().apply {
+        val remainsAtRawGearFive = packet().apply {
             putFloat(this, 39 + 96, 7_400f)
             putInt(this, 39 + 100, 1)
             putFloat(this, 39 + 88, 0f)
             putFloat(this, 39 + 92, 0f)
             putFloat(this, 39 + 108, 1f)
-            putInt(this, 39 + 112, 6)
+            putInt(this, 39 + 112, 5)
         }
         assertFalse(
             TelemetryParser.applyAutoGear(
-                remainsAtSix,
+                remainsAtRawGearFive,
                 payloadOffset = 0,
-                payloadLength = remainsAtSix.size,
+                payloadLength = remainsAtRawGearFive.size,
                 controller = controller,
                 nowMs = 3_000,
             ),
         )
-        assertEquals(6, readInt(remainsAtSix, 39 + 112))
+        assertEquals(5, readInt(remainsAtRawGearFive, 39 + 112))
     }
 
     @Test
