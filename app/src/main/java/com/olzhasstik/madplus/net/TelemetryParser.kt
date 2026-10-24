@@ -232,7 +232,7 @@ object TelemetryParser {
             ((data[offset + 2].toInt() and 0xFF) shl 8) or
             (data[offset + 3].toInt() and 0xFF)
 
-    private fun vehicleStateStart(
+    internal fun vehicleStateStart(
         data: ByteArray,
         messageStart: Int,
         end: Int,
