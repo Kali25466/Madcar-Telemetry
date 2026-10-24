@@ -1,0 +1,48 @@
+name: Build Lobby Server
+
+# Railway'e gitmeden once server'in derlendigini dogrular. Railway ile birebir
+# ayni Dockerfile'i kullanir; burada kirmiziysa Railway'de de kirmizidir.
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "server/**"
+      - "gradle/wrapper/**"
+      - "gradlew"
+      - ".github/workflows/build-server.yml"
+  pull_request:
+    branches: [main, master]
+    paths:
+      - "server/**"
+      - "gradle/wrapper/**"
+      - "gradlew"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-server-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build server image (same Dockerfile as Railway)
+        run: docker build -f server/Dockerfile -t madplus-lobby:ci .
+
+      - name: Smoke test /health
+        run: |
+          docker run -d --name lobby -p 8080:8080 \
+            -e PORT=8080 \
+            -e MADPLUS_HOST=0.0.0.0 \
+            -e MADPLUS_TOKEN_SECRET=ci-only-secret-not-for-production-0123456789 \
+            madplus-lobby:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then echo; echo "healthy"; exit 0; fi
+            sleep 2
+          done
+          echo "server did not become healthy"; docker logs lobby; exit 1

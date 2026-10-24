@@ -1,0 +1,12 @@
+.gradle/
+build/
+*/build/
+.idea/
+*/.idea/
+local.properties
+*.iml
+captures/
+*.pcap
+*.asdb
+*.log
+tools/reports/

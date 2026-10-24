@@ -1,0 +1,157 @@
+package com.olzhasstik.madplus.net
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class TelemetryParserTest {
+    @Test
+    fun decodes133ByteStateAndUpdatedOffsets() {
+        val telemetry = TelemetryParser.tryParse(
+            packet(),
+            dstPort = 5056,
+            srcPort = 40000,
+            localOutbound = true,
+        ).single()
+
+        assertEquals(4, telemetry.gear)
+        assertEquals(4500, telemetry.rpm)
+        assertEquals(-1, telemetry.direction)
+        assertEquals(0.75f, telemetry.fuel)
+        assertEquals(0.8f, telemetry.throttle)
+        assertEquals(0.1f, telemetry.handbrake)
+        assertEquals(-0.5f, telemetry.steering)
+        assertEquals(0.25f, telemetry.brake)
+        assertTrue(telemetry.toJson().contains("\"rpm\":4500"))
+        assertTrue(telemetry.engineRunning == true)
+        assertFalse(telemetry.changingGear == true)
+    }
+
+    @Test
+    fun decodesLegacy129ByteLocalPositionWithoutControls() {
+        val telemetry = TelemetryParser.tryParse(
+            packet(stateSize = 129),
+            dstPort = 5056,
+            srcPort = 40000,
+            localOutbound = true,
+        ).single()
+
+        assertEquals(3, telemetry.playerId)
+        assertEquals(10f, telemetry.x)
+        assertEquals(1f, telemetry.y)
+        assertEquals(20f, telemetry.z)
+        assertTrue(telemetry.isLocalPlayer)
+        assertNull(telemetry.gear)
+        assertNull(telemetry.rpm)
+        assertNull(telemetry.brake)
+        assertNull(telemetry.gameClock)
+        assertNull(telemetry.throttle)
+        assertNull(telemetry.steering)
+    }
+
+    @Test
+    fun decodesCaptured129ByteOpponentPositionOffsets() {
+        val telemetry = TelemetryParser.tryParse(
+            packet(
+                stateSize = 129,
+                prefix = byteArrayOf(
+                    0xF3.toByte(), 0x04, 0x19, 0x02, 0xF5.toByte(), 0x43,
+                ),
+            ),
+            dstPort = 59558,
+            srcPort = 5056,
+        ).single()
+
+        assertEquals(3, telemetry.playerId)
+        assertEquals(10f, telemetry.x)
+        assertEquals(1f, telemetry.y)
+        assertEquals(20f, telemetry.z)
+        assertNull(telemetry.gear)
+        assertNull(telemetry.rpm)
+        assertFalse(telemetry.isLocalPlayer)
+    }
+
+    @Test
+    fun decodesInboundTelemetryOnLearnedDynamicPort() {
+        val payload = packet(
+            prefix = byteArrayOf(
+                0xF3.toByte(), 0x04, 0x19, 0x02, 0xF5.toByte(), 0x43,
+            ),
+        )
+
+        assertTrue(
+            TelemetryParser.tryParse(
+                payload,
+                dstPort = 43000,
+                srcPort = 47000,
+                localOutbound = false,
+            ).isEmpty(),
+        )
+
+        val telemetry = TelemetryParser.tryParse(
+            payload,
+            dstPort = 43000,
+            srcPort = 47000,
+            localOutbound = false,
+            isMadcarFlow = true,
+        ).single()
+        assertFalse(telemetry.isLocalPlayer)
+    }
+
+    private fun packet(
+        stateSize: Int = 133,
+        prefix: ByteArray = byteArrayOf(
+            0xF3.toByte(), 0x02, 0xFD.toByte(), 0x02, 0xF4.toByte(),
+            0x03, 0x19, 0xF5.toByte(), 0x43,
+        ),
+    ): ByteArray {
+        val state = ByteArray(stateSize)
+        state[0] = 0x19
+        state[1] = 3
+        putFloat(state, 11, 42f)
+        putFloat(state, 36, 10f)
+        putFloat(state, 40, 1f)
+        putFloat(state, 44, 20f)
+        putFloat(state, 60, 1f)
+        putFloat(state, 64, 5f)
+        putFloat(state, 88, 0.25f)
+        putFloat(state, 92, 0.1f)
+        putFloat(state, 96, 4500f)
+        putInt(state, 100, -1)
+        putFloat(state, 104, 0.75f)
+        putFloat(state, 108, 0.8f)
+        putInt(state, 112, 4)
+        putFloat(state, 116, 0.1f)
+        putFloat(state, 120, -0.5f)
+        state[124] = 1
+
+        val sizeBytes = if (stateSize == 133) {
+            byteArrayOf(0x85.toByte(), 0x01)
+        } else {
+            byteArrayOf(0x81.toByte(), 0x01)
+        }
+        val message = prefix + sizeBytes + state
+        val commandLength = 16 + message.size
+        return ByteArray(12 + commandLength).apply {
+            this[3] = 1
+            this[12] = 7
+            putIntBigEndian(this, 16, commandLength)
+            message.copyInto(this, 28)
+        }
+    }
+
+    private fun putFloat(bytes: ByteArray, offset: Int, value: Float) =
+        putInt(bytes, offset, value.toBits())
+
+    private fun putInt(bytes: ByteArray, offset: Int, value: Int) {
+        repeat(4) { index -> bytes[offset + index] = (value ushr (index * 8)).toByte() }
+    }
+
+    private fun putIntBigEndian(bytes: ByteArray, offset: Int, value: Int) {
+        repeat(4) { index ->
+            bytes[offset + index] = (value ushr ((3 - index) * 8)).toByte()
+        }
+    }
+}

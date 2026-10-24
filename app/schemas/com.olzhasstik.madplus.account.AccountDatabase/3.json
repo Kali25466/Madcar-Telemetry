@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "account-schema-v3",
+    "entities": [
+      {"tableName": "Accounts"},
+      {"tableName": "AccountRoles"},
+      {"tableName": "Sessions"},
+      {"tableName": "SyncQueue"}
+    ]
+  }
+}

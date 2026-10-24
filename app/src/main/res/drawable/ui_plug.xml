@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hicon by Hadi Sharifani -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M16 16.2007L15.6 15.8007C13.6118 13.8125 10.3882 13.8125 8.4 15.8007L8 16.2007M19 12.2007L18.3 11.5007C14.8206 8.02132 9.1794 8.02132 5.7 11.5007L5 12.2007M23 8.20071L21.9 7.10071C16.4324 1.6331 7.56762 1.6331 2.1 7.10071L1 8.20071"/>
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M13 20C13 20.5523 12.5523 21 12 21C11.4477 21 11 20.5523 11 20C11 19.4477 11.4477 19 12 19C12.5523 19 13 19.4477 13 20Z"/>
+</vector>
