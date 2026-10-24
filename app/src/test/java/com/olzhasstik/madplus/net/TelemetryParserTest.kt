@@ -158,6 +158,25 @@ class TelemetryParserTest {
             ),
         )
         assertEquals(5, readInt(acknowledged, 39 + 112))
+
+        val stableAtHighRpm = packet().apply {
+            putFloat(this, 39 + 96, 7_400f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 5)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                stableAtHighRpm,
+                payloadOffset = 0,
+                payloadLength = stableAtHighRpm.size,
+                controller = controller,
+                nowMs = 1_300,
+            ),
+        )
+        assertEquals(5, readInt(stableAtHighRpm, 39 + 112))
     }
 
     @Test
@@ -182,6 +201,33 @@ class TelemetryParserTest {
         assertEquals(5_500f, readFloat(payload, 39 + 96))
         assertEquals(4, readInt(payload, 39 + 112))
         assertEquals(0.8f, readFloat(payload, 39 + 108))
+    }
+
+    @Test
+    fun autoGearBranchesForBrakingCornerExitAndCoasting() {
+        fun chooseGear(rpm: Float, throttle: Float, brake: Float, steering: Float): Int {
+            val payload = packet().apply {
+                putFloat(this, 39 + 96, rpm)
+                putFloat(this, 39 + 88, brake)
+                putFloat(this, 39 + 92, 0f)
+                putFloat(this, 39 + 108, throttle)
+                putFloat(this, 39 + 120, steering)
+                putInt(this, 39 + 112, 5)
+            }
+            TelemetryParser.applyAutoGear(
+                payload,
+                payloadOffset = 0,
+                payloadLength = payload.size,
+                controller = AutoGearboxController(),
+                nowMs = 1_000,
+            )
+            return readInt(payload, 39 + 112)
+        }
+
+        assertEquals(4, chooseGear(6_300f, 0f, 0.5f, 0f))
+        assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.5f))
+        assertEquals(5, chooseGear(5_300f, 1f, 0f, 0f))
+        assertEquals(4, chooseGear(4_400f, 0f, 0f, 0f))
     }
 
     private fun packet(
