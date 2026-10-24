@@ -39,6 +39,7 @@ import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
 import com.olzhasstik.madplus.net.AutoGearboxController
+import com.olzhasstik.madplus.net.GearboxCapabilityStore
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
 import com.olzhasstik.madplus.radar.RadarTelemetryRing
@@ -633,7 +634,7 @@ class MadPlusVpnService : VpnService() {
 
     private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
     private val gearboxCapabilityStore by lazy {
-        com.olzhasstik.madplus.hub.data.GearboxCapabilityStore.get(applicationContext)
+        GearboxCapabilityStore.get(applicationContext)
     }
 
     private val networkThreadFactory = ThreadFactory { runnable ->
