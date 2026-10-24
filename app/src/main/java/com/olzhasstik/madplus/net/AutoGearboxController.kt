@@ -9,6 +9,7 @@ class AutoGearboxController(
     private val coastingDownshiftRpmFraction: Float = 0.60f,
 ) {
     private var lastShiftTimeMs = Long.MIN_VALUE
+    private var controlledGear: Int? = null
 
     fun nextGear(
         gear: Int,
@@ -18,30 +19,37 @@ class AutoGearboxController(
         direction: Int,
         engineRunning: Boolean,
         nowMs: Long,
-    ): Int {
+    ): Int? {
         if (gear !in 0..6 || !rpm.isFinite() || rpm < 0f ||
             !throttle.isFinite() || throttle !in 0f..1f ||
             !brake.isFinite() || brake !in 0f..1f ||
-            direction != 1 || !engineRunning || redlineRpm <= 0f
-        ) return gear
+            redlineRpm <= 0f
+        ) return null
+
+        if (direction != 1 || !engineRunning) {
+            controlledGear = gear
+            return null
+        }
 
         if (lastShiftTimeMs != Long.MIN_VALUE && nowMs - lastShiftTimeMs < shiftCooldownMs) {
-            return gear
+            return controlledGear ?: gear
         }
 
+        val currentGear = controlledGear ?: gear
         val rpmFraction = rpm / redlineRpm
         val next = when {
-            gear > 0 && brake > 0.10f &&
-                rpmFraction < brakingDownshiftRpmFraction -> gear - 1
-            gear > 0 && brake <= 0.10f && throttle >= 0.90f &&
-                rpmFraction < accelerationDownshiftRpmFraction -> gear - 1
-            gear > 0 && brake <= 0.10f && throttle < 0.90f &&
-                rpmFraction < coastingDownshiftRpmFraction -> gear - 1
-            gear < 6 && brake <= 0.10f && throttle >= 0.90f &&
-                rpmFraction >= upshiftRpmFraction -> gear + 1
-            else -> gear
+            currentGear > 0 && brake > 0.10f &&
+                rpmFraction < brakingDownshiftRpmFraction -> currentGear - 1
+            currentGear > 0 && brake <= 0.10f && throttle >= 0.90f &&
+                rpmFraction < accelerationDownshiftRpmFraction -> currentGear - 1
+            currentGear > 0 && brake <= 0.10f && throttle < 0.90f &&
+                rpmFraction < coastingDownshiftRpmFraction -> currentGear - 1
+            currentGear < 6 && brake <= 0.10f && throttle >= 0.90f &&
+                rpmFraction >= upshiftRpmFraction -> currentGear + 1
+            else -> currentGear
         }
-        if (next != gear) lastShiftTimeMs = nowMs
+        if (next != currentGear) lastShiftTimeMs = nowMs
+        controlledGear = next
         return next
     }
 }

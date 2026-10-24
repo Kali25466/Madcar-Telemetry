@@ -140,7 +140,7 @@ object TelemetryParser {
             val nextGear = controller.nextGear(
                 gear, rpm, throttle, brake, direction, engineRunning, nowMs,
             )
-            if (nextGear != gear) {
+            if (nextGear != null && nextGear != gear) {
                 writeUInt32LE(payload, stateStart + GEAR, nextGear)
                 changed = true
             }

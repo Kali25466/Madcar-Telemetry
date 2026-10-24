@@ -177,6 +177,15 @@ class TelemetryParserTest {
         )
     }
 
+    @Test
+    fun autoGearKeepsItsChoiceWhenNativeGearFieldChanges() {
+        val controller = AutoGearboxController()
+
+        assertEquals(4, controller.nextGear(4, 5_000f, 0.5f, 0f, 1, true, 1_000))
+        assertEquals(4, controller.nextGear(5, 5_500f, 0.5f, 0f, 1, true, 1_200))
+        assertEquals(5, controller.nextGear(5, 6_100f, 1f, 0f, 1, true, 1_400))
+    }
+
     private fun packet(
         stateSize: Int = 133,
         prefix: ByteArray = byteArrayOf(
