@@ -1,6 +1,7 @@
 package com.olzhasstik.madplus.net
 
 class AutoGearboxController(
+    private val maximumSupportedGear: Int = 7,
     private val redlineRpm: Float = 7_509f,
     private val shiftCooldownMs: Long = 350L,
     private val shiftAckTimeoutMs: Long = 1_500L,
@@ -12,6 +13,7 @@ class AutoGearboxController(
     private val shiftRearmRpmFraction: Float = 0.72f,
 ) {
     private var controlledGear: Int? = null
+    private var maximumGear = maximumSupportedGear
     private var pendingGear: Int? = null
     private var pendingSinceMs = 0L
     private var lastShiftMs = Long.MIN_VALUE
@@ -30,7 +32,8 @@ class AutoGearboxController(
         changingGear: Boolean,
         nowMs: Long,
     ): Int? {
-        if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..20_000f ||
+        if (maximumSupportedGear !in 1..7 || gear !in 0..maximumSupportedGear ||
+            !rpm.isFinite() || rpm !in 0f..20_000f ||
             !throttle.isFinite() || throttle !in 0f..1f ||
             !brake.isFinite() || brake !in 0f..1f ||
             !clutch.isFinite() || clutch !in 0f..1f ||
@@ -52,6 +55,7 @@ class AutoGearboxController(
                 return gear
             }
             if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
+                if (pending > gear) maximumGear = minOf(maximumGear, gear)
                 pendingGear = null
                 controlledGear = gear
                 lastShiftMs = nowMs
@@ -85,7 +89,7 @@ class AutoGearboxController(
                 throttle >= 0.90f && rpmFraction < accelerationDownshiftRpmFraction -> current - 1
             downshiftArmed && current > 0 && brake <= 0.10f && throttle < 0.90f &&
                 rpmFraction < coastingDownshiftRpmFraction -> current - 1
-            upshiftArmed && current < 6 && brake <= 0.10f &&
+            upshiftArmed && current < maximumGear && brake <= 0.10f &&
                 throttle >= 0.90f && rpmFraction >= upshiftRpmFraction -> current + 1
             else -> current
         }
@@ -102,6 +106,7 @@ class AutoGearboxController(
 
     private fun reset(gear: Int) {
         controlledGear = gear
+        maximumGear = maximumSupportedGear
         pendingGear = null
         pendingSinceMs = 0L
         lastShiftMs = Long.MIN_VALUE

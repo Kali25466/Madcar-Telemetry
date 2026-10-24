@@ -204,6 +204,68 @@ class TelemetryParserTest {
     }
 
     @Test
+    fun autoGearSupportsSeventhGearAndLearnsSixGearLimitWhenRejected() {
+        val controller = AutoGearboxController()
+        val seventhGearRequest = packet().apply {
+            putFloat(this, 39 + 96, 6_100f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 6)
+        }
+
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                seventhGearRequest,
+                payloadOffset = 0,
+                payloadLength = seventhGearRequest.size,
+                controller = controller,
+                nowMs = 1_000,
+            ),
+        )
+        assertEquals(7, readInt(seventhGearRequest, 39 + 112))
+
+        val rejectedSeventhGear = packet().apply {
+            putFloat(this, 39 + 96, 7_400f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 6)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                rejectedSeventhGear,
+                payloadOffset = 0,
+                payloadLength = rejectedSeventhGear.size,
+                controller = controller,
+                nowMs = 2_600,
+            ),
+        )
+        assertEquals(6, readInt(rejectedSeventhGear, 39 + 112))
+
+        val remainsAtSix = packet().apply {
+            putFloat(this, 39 + 96, 7_400f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 6)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                remainsAtSix,
+                payloadOffset = 0,
+                payloadLength = remainsAtSix.size,
+                controller = controller,
+                nowMs = 3_000,
+            ),
+        )
+        assertEquals(6, readInt(remainsAtSix, 39 + 112))
+    }
+
+    @Test
     fun autoGearBranchesForBrakingCornerExitAndCoasting() {
         fun chooseGear(rpm: Float, throttle: Float, brake: Float, steering: Float): Int {
             val payload = packet().apply {

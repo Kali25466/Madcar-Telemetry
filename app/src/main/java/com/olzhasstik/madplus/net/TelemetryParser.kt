@@ -135,7 +135,7 @@ object TelemetryParser {
             val steering = readFloatLE(payload, stateStart + STEERING, stateEnd) ?: return@repeat
             val changingGear = payload[stateStart + CHANGING_GEAR].toInt() != 0
             val engineRunning = payload[stateStart + ENGINE_RUNNING].toInt() != 0
-            if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
+            if (gear !in 0..7 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
                 !throttle.isFinite() || throttle !in 0f..1f ||
                 !brake.isFinite() || brake !in 0f..1f ||
                 !clutch.isFinite() || clutch !in 0f..1f ||
