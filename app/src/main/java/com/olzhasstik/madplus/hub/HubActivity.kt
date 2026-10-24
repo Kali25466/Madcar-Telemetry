@@ -327,8 +327,11 @@ private fun HubRoot(
     }
     var manualGearPlaced by remember {
         mutableStateOf(
-            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                .contains(MadPlusVpnService.PREF_MANUAL_GEAR_X),
+            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE).let {
+                it.contains(MadPlusVpnService.PREF_MANUAL_GEAR_UP_X) ||
+                    it.contains(MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_X) ||
+                    it.contains(MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_X)
+            },
         )
     }
     var manualGearEditing by remember { mutableStateOf(false) }
@@ -465,7 +468,10 @@ private fun HubRoot(
             MadPlusVpnService.PREFS_NAME,
             android.content.Context.MODE_PRIVATE,
         )
-        manualGearPlaced = manualPrefs.contains(MadPlusVpnService.PREF_MANUAL_GEAR_X)
+        manualGearPlaced =
+            manualPrefs.contains(MadPlusVpnService.PREF_MANUAL_GEAR_UP_X) ||
+                manualPrefs.contains(MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_X) ||
+                manualPrefs.contains(MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_X)
         manualGearScale = manualPrefs.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
         manualGearOpacity = manualPrefs.getFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, 0.85f)
     }
@@ -1271,8 +1277,12 @@ private fun HubRoot(
                                         android.content.Context.MODE_PRIVATE,
                                     )
                                     prefs.edit()
-                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_X)
-                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_Y)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_UP_X)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_UP_Y)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_X)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_DOWN_Y)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_X)
+                                        .remove(MadPlusVpnService.PREF_MANUAL_GEAR_LEGACY_Y)
                                         .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_SCALE, 1f)
                                         .putFloat(MadPlusVpnService.PREF_MANUAL_GEAR_OPACITY, 0.85f)
                                         .apply()

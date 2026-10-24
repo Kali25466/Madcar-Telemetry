@@ -440,7 +440,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun manualGearButtonChangesOnlyOneGearFieldAndWaitsForGameAcknowledgement() {
+    fun manualGearButtonChangesOnlyGearAndKeepsItLockedAgainstGameUpshifts() {
         val controller = ManualGearCommandQueue()
         controller.request(1)
         val payload = packet().apply {
@@ -480,6 +480,24 @@ class TelemetryParserTest {
             ),
         )
         assertEquals(5, readInt(acknowledged, 39 + 112))
+
+        val gameAutoUpshift = packet().apply {
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 92, 0f)
+            putInt(this, 39 + 112, 6)
+        }
+        assertTrue(
+            TelemetryParser.applyManualGear(
+                gameAutoUpshift,
+                0,
+                gameAutoUpshift.size,
+                controller,
+                enabled = true,
+                maximumGear = 6,
+                nowMs = 1_200,
+            ),
+        )
+        assertEquals(5, readInt(gameAutoUpshift, 39 + 112))
     }
 
     private fun packet(

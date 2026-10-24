@@ -137,10 +137,14 @@ class MadPlusVpnService : VpnService() {
         const val PREF_HAZARD_OPACITY = "hazard_hud_opacity"
         const val PREF_START_LIGHTS_ENABLED = "start_lights_enabled"
         const val PREF_MANUAL_GEAR_ENABLED = "manual_gear_controls_enabled"
-        const val PREF_MANUAL_GEAR_X = "manual_gear_layout_x_fraction"
-        const val PREF_MANUAL_GEAR_Y = "manual_gear_layout_y_fraction"
         const val PREF_MANUAL_GEAR_SCALE = "manual_gear_controls_scale"
         const val PREF_MANUAL_GEAR_OPACITY = "manual_gear_controls_opacity"
+        const val PREF_MANUAL_GEAR_UP_X = "manual_gear_up_pos_x"
+        const val PREF_MANUAL_GEAR_UP_Y = "manual_gear_up_pos_y"
+        const val PREF_MANUAL_GEAR_DOWN_X = "manual_gear_down_pos_x"
+        const val PREF_MANUAL_GEAR_DOWN_Y = "manual_gear_down_pos_y"
+        const val PREF_MANUAL_GEAR_LEGACY_X = "manual_gear_controls_pos_x"
+        const val PREF_MANUAL_GEAR_LEGACY_Y = "manual_gear_controls_pos_y"
         const val PREF_START_LIGHTS_X = "start_lights_pos_x"
         const val PREF_START_LIGHTS_Y = "start_lights_pos_y"
         const val PREF_START_LIGHTS_SCALE = "start_lights_scale"
@@ -1000,6 +1004,7 @@ class MadPlusVpnService : VpnService() {
             chamyTraining = true,
         )
         stopTelemetryLogging()
+        manualGearQueue.clear()
         running = false
         if (::udpObservationExecutor.isInitialized) udpObservationExecutor.shutdownNow()
         mainHandler.removeCallbacks(localChatHideRunnable)
@@ -1035,6 +1040,7 @@ class MadPlusVpnService : VpnService() {
         hideHazardHud()
         activeStartLightsCue = null
         hideStartLightsHud()
+        hideManualGearControls()
         raceGapTracker.reset()
         leaderboardRaceMode = false
         leaderboardLapNumber = 0

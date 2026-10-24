@@ -1,13 +1,12 @@
 package com.olzhasstik.madplus.net
 
 class ManualGearCommandQueue(
-    private val shiftAckTimeoutMs: Long = 1_500L,
     private val shiftCooldownMs: Long = 250L,
 ) {
     private var queuedSteps = 0
-    private var pendingGear: Int? = null
-    private var pendingSinceMs = 0L
-    private var lastAckMs = Long.MIN_VALUE
+    private var heldGear: Int? = null
+    private var lastShiftMs = Long.MIN_VALUE
+    private var activeMaximumGear: Int? = null
 
     @Synchronized
     fun request(step: Int) {
@@ -18,9 +17,9 @@ class ManualGearCommandQueue(
     @Synchronized
     fun clear() {
         queuedSteps = 0
-        pendingGear = null
-        pendingSinceMs = 0L
-        lastAckMs = Long.MIN_VALUE
+        heldGear = null
+        lastShiftMs = Long.MIN_VALUE
+        activeMaximumGear = null
     }
 
     @Synchronized
@@ -34,36 +33,30 @@ class ManualGearCommandQueue(
         maximumGear: Int,
         nowMs: Long,
     ): Int? {
-        if (!enabled || direction != 1 || !engineRunning || gear !in 0..maximumGear ||
+        if (!enabled || direction != 1 || !engineRunning || gear !in 0..6 ||
             maximumGear !in 1..6 || !clutch.isFinite()
         ) return null
 
-        val pending = pendingGear
-        if (pending != null) {
-            if (gear == pending) {
-                pendingGear = null
-                lastAckMs = nowMs
-            } else if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
-                pendingGear = null
-                return null
+        if (activeMaximumGear != maximumGear) {
+            activeMaximumGear = maximumGear
+            heldGear = gear.coerceAtMost(maximumGear)
+            queuedSteps = 0
+        }
+        var held = heldGear ?: gear.coerceAtMost(maximumGear).also { heldGear = it }
+        if (!changingGear && clutch < 0.5f && queuedSteps != 0 &&
+            (lastShiftMs == Long.MIN_VALUE || nowMs - lastShiftMs >= shiftCooldownMs)
+        ) {
+            val step = queuedSteps.compareTo(0)
+            val target = held + step
+            if (target in 0..maximumGear) {
+                held = target
+                heldGear = held
+                queuedSteps -= step
+                lastShiftMs = nowMs
             } else {
-                return pending
+                queuedSteps = 0
             }
         }
-        if (changingGear || clutch >= 0.5f ||
-            (lastAckMs != Long.MIN_VALUE && nowMs - lastAckMs < shiftCooldownMs) ||
-            queuedSteps == 0
-        ) return null
-
-        val step = queuedSteps.compareTo(0)
-        val target = gear + step
-        if (target !in 0..maximumGear) {
-            queuedSteps = 0
-            return null
-        }
-        queuedSteps -= step
-        pendingGear = target
-        pendingSinceMs = nowMs
-        return target
+        return held
     }
 }
