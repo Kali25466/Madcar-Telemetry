@@ -631,7 +631,10 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
-    private val autoGearbox = AutoGearboxController(7_509f)
+    private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
+    private val adaptiveGearboxProfiles by lazy {
+        com.olzhasstik.madplus.hub.data.AdaptiveGearboxProfileStore.get(applicationContext)
+    }
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -1193,12 +1196,32 @@ class MadPlusVpnService : VpnService() {
     private fun relayUdpOut(packet: IPv4Packet.View, udp: UdpDatagram.View, output: FileOutputStream) {
         val session = getOrCreateUdpSession(packet, udp, output) ?: return
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
+            val carId = PhotonPlayerTracker.shared.localCarId
+            val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
+            val maximumGearLimit = adaptiveGearboxProfiles.maximumGearForCar(carId)
+            val profileKey = carId?.let { "car-$it" } ?: carClass?.name
             TelemetryParser.applyAutoGear(
                 udp.raw,
                 udp.payloadOffset,
                 udp.payloadLength,
                 autoGearbox,
                 SystemClock.elapsedRealtime(),
+                preferredGearAt = { x, y, z ->
+                    val trackId = lapTracker.currentTrackId
+                    val position = lapTracker.projectCurrentTrack(x, z, y)
+                    position?.let {
+                        adaptiveGearboxProfiles.preferredGear(
+                            carId,
+                            trackId,
+                            it.distanceFromFinish / it.ringLength,
+                        )
+                    }
+                },
+                profileKey = profileKey,
+                maximumGearLimit = maximumGearLimit,
+                onUnsupportedGear = { actualGear ->
+                    adaptiveGearboxProfiles.recordUnsupportedGear(carId, actualGear)
+                },
             )
         }
         if (isTelemetryCandidate(

@@ -86,6 +86,10 @@ object TelemetryParser {
         payloadLength: Int,
         controller: AutoGearboxController,
         nowMs: Long,
+        preferredGearAt: ((Float, Float, Float) -> Int?)? = null,
+        profileKey: String? = null,
+        maximumGearLimit: Int? = null,
+        onUnsupportedGear: ((Int) -> Unit)? = null,
     ): Boolean {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE ||
             payloadOffset > payload.size || payloadLength > payload.size - payloadOffset
@@ -133,6 +137,9 @@ object TelemetryParser {
             val direction = readUInt32LE(payload, stateStart + DIRECTION, stateEnd) ?: return@repeat
             val throttle = readFloatLE(payload, stateStart + THROTTLE, stateEnd) ?: return@repeat
             val steering = readFloatLE(payload, stateStart + STEERING, stateEnd) ?: return@repeat
+            val x = readFloatLE(payload, stateStart + POS_X, stateEnd) ?: return@repeat
+            val y = readFloatLE(payload, stateStart + POS_Y, stateEnd) ?: return@repeat
+            val z = readFloatLE(payload, stateStart + POS_Z, stateEnd) ?: return@repeat
             val changingGear = payload[stateStart + CHANGING_GEAR].toInt() != 0
             val engineRunning = payload[stateStart + ENGINE_RUNNING].toInt() != 0
             if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
@@ -153,6 +160,10 @@ object TelemetryParser {
                 engineRunning = engineRunning,
                 changingGear = changingGear,
                 nowMs = nowMs,
+                preferredGear = preferredGearAt?.invoke(x, y, z),
+                profileKey = profileKey,
+                maximumGearLimit = maximumGearLimit,
+                onUnsupportedGear = onUnsupportedGear,
             ) ?: return@repeat
             if (targetGear != gear) {
                 writeUInt32LE(payload, stateStart + GEAR, targetGear)

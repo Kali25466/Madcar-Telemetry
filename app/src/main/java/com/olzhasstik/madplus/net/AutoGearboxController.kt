@@ -19,6 +19,9 @@ class AutoGearboxController(
     private var lastShiftMs = Long.MIN_VALUE
     private var upshiftArmed = true
     private var downshiftArmed = true
+    private var activeProfileKey: String? = null
+    private var activeGearLimit = maximumSupportedGear
+    private var initialized = false
 
     fun nextGear(
         gear: Int,
@@ -31,8 +34,14 @@ class AutoGearboxController(
         engineRunning: Boolean,
         changingGear: Boolean,
         nowMs: Long,
+        preferredGear: Int? = null,
+        profileKey: String? = null,
+        maximumGearLimit: Int? = null,
+        onUnsupportedGear: ((Int) -> Unit)? = null,
     ): Int? {
-        if (maximumSupportedGear !in 1..6 || gear !in 0..maximumSupportedGear ||
+        val gearLimit = maximumGearLimit ?: maximumSupportedGear
+        if (maximumSupportedGear !in 1..6 || gearLimit !in 1..maximumSupportedGear ||
+            gear !in 0..maximumSupportedGear ||
             !rpm.isFinite() || rpm !in 0f..20_000f ||
             !throttle.isFinite() || throttle !in 0f..1f ||
             !brake.isFinite() || brake !in 0f..1f ||
@@ -41,8 +50,15 @@ class AutoGearboxController(
             redlineRpm <= 0f
         ) return null
 
+        if (!initialized || profileKey != activeProfileKey || gearLimit != activeGearLimit) {
+            reset(gear, gearLimit)
+            activeProfileKey = profileKey
+            activeGearLimit = gearLimit
+            initialized = true
+        }
+
         if (direction != 1 || !engineRunning) {
-            reset(gear)
+            reset(gear, activeGearLimit)
             return null
         }
 
@@ -55,7 +71,10 @@ class AutoGearboxController(
                 return gear
             }
             if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
-                if (pending > gear) maximumGear = minOf(maximumGear, gear)
+                if (pending > gear) {
+                    maximumGear = minOf(maximumGear, gear)
+                    onUnsupportedGear?.invoke(gear)
+                }
                 pendingGear = null
                 controlledGear = gear
                 lastShiftMs = nowMs
@@ -79,7 +98,19 @@ class AutoGearboxController(
             return current
         }
 
+        val learnedGear = preferredGear?.takeIf { it in 1..maximumGear }
         val next = when {
+            learnedGear != null && upshiftArmed && learnedGear > current &&
+                brake <= 0.10f && throttle >= 0.75f &&
+                rpmFraction >= upshiftRpmFraction ->
+                current + 1
+            learnedGear != null && downshiftArmed && learnedGear < current &&
+                rpmFraction < 0.92f &&
+                ((brake > 0.10f && rpmFraction < brakingDownshiftRpmFraction) ||
+                    (throttle >= 0.55f && rpmFraction < cornerExitDownshiftRpmFraction) ||
+                    rpmFraction < coastingDownshiftRpmFraction) ->
+                current - 1
+            learnedGear != null -> current
             downshiftArmed && current > 0 && brake > 0.10f &&
                 rpmFraction < brakingDownshiftRpmFraction -> current - 1
             downshiftArmed && current > 0 && brake <= 0.10f &&
@@ -104,9 +135,9 @@ class AutoGearboxController(
         return current
     }
 
-    private fun reset(gear: Int) {
+    private fun reset(gear: Int, gearLimit: Int) {
         controlledGear = gear
-        maximumGear = maximumSupportedGear
+        maximumGear = gearLimit
         pendingGear = null
         pendingSinceMs = 0L
         lastShiftMs = Long.MIN_VALUE

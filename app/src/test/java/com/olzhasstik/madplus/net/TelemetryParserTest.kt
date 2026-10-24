@@ -266,6 +266,96 @@ class TelemetryParserTest {
     }
 
     @Test
+    fun adaptiveGearScheduleShiftsOneAcknowledgedStepAtATime() {
+        val controller = AutoGearboxController()
+        val request = packet().apply {
+            putFloat(this, 39 + 96, 6_100f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 1)
+        }
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                request,
+                payloadOffset = 0,
+                payloadLength = request.size,
+                controller = controller,
+                nowMs = 1_000,
+                preferredGearAt = { _, _, _ -> 4 },
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        assertEquals(2, readInt(request, 39 + 112))
+
+        val acknowledged = packet().apply {
+            putFloat(this, 39 + 96, 6_200f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 2)
+        }
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                acknowledged,
+                payloadOffset = 0,
+                payloadLength = acknowledged.size,
+                controller = controller,
+                nowMs = 1_100,
+                preferredGearAt = { _, _, _ -> 4 },
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        assertEquals(2, readInt(acknowledged, 39 + 112))
+
+        val nextStep = packet().apply {
+            putFloat(this, 39 + 96, 6_200f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 92, 0f)
+            putFloat(this, 39 + 108, 1f)
+            putInt(this, 39 + 112, 2)
+        }
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                nextStep,
+                payloadOffset = 0,
+                payloadLength = nextStep.size,
+                controller = controller,
+                nowMs = 1_500,
+                preferredGearAt = { _, _, _ -> 4 },
+                profileKey = "F1_2004",
+                maximumGearLimit = 6,
+            ),
+        )
+        assertEquals(3, readInt(nextStep, 39 + 112))
+    }
+
+    @Test
+    fun learnedGearScheduleHonorsFiveGearCarLimit() {
+        val target = AutoGearboxController().nextGear(
+            gear = 5,
+            rpm = 7_400f,
+            throttle = 1f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = 1_000,
+            preferredGear = 6,
+            profileKey = "F1_1991",
+            maximumGearLimit = 5,
+        )
+        assertEquals(5, target)
+    }
+
+    @Test
     fun autoGearBranchesForBrakingCornerExitAndCoasting() {
         fun chooseGear(rpm: Float, throttle: Float, brake: Float, steering: Float): Int {
             val payload = packet().apply {
