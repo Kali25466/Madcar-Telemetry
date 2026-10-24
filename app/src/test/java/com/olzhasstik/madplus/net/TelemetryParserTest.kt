@@ -144,6 +144,39 @@ class TelemetryParserTest {
         assertEquals(0.8f, readFloat(payload, 39 + 108))
     }
 
+    @Test
+    fun autoGearShortShiftsAtLowerRpm() {
+        val controller = AutoGearboxController()
+
+        assertEquals(
+            5,
+            controller.nextGear(
+                gear = 4,
+                rpm = 6_100f,
+                throttle = 1f,
+                brake = 0f,
+                direction = 1,
+                engineRunning = true,
+                nowMs = 1_000,
+            ),
+        )
+    }
+
+    @Test
+    fun autoGearDownshiftsForCornerExitAndBrakingAtHigherRpm() {
+        val accelerationController = AutoGearboxController()
+        assertEquals(
+            4,
+            accelerationController.nextGear(5, 5_000f, 1f, 0f, 1, true, 1_000),
+        )
+
+        val brakingController = AutoGearboxController()
+        assertEquals(
+            4,
+            brakingController.nextGear(5, 6_300f, 0f, 0.5f, 1, true, 1_000),
+        )
+    }
+
     private fun packet(
         stateSize: Int = 133,
         prefix: ByteArray = byteArrayOf(

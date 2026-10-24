@@ -3,7 +3,10 @@ package com.olzhasstik.madplus.net
 class AutoGearboxController(
     private val redlineRpm: Float = 7_509f,
     private val shiftCooldownMs: Long = 150L,
-    private val upshiftRpmFraction: Float = 0.865f,
+    private val upshiftRpmFraction: Float = 0.80f,
+    private val accelerationDownshiftRpmFraction: Float = 0.68f,
+    private val brakingDownshiftRpmFraction: Float = 0.85f,
+    private val coastingDownshiftRpmFraction: Float = 0.60f,
 ) {
     private var lastShiftTimeMs = Long.MIN_VALUE
 
@@ -28,9 +31,13 @@ class AutoGearboxController(
 
         val rpmFraction = rpm / redlineRpm
         val next = when {
-            gear > 0 && brake > 0.10f && rpmFraction < 0.82f -> gear - 1
-            gear > 0 && brake <= 0.10f && rpmFraction < 0.55f -> gear - 1
-            gear < 6 && throttle >= 0.95f && brake <= 0.10f &&
+            gear > 0 && brake > 0.10f &&
+                rpmFraction < brakingDownshiftRpmFraction -> gear - 1
+            gear > 0 && brake <= 0.10f && throttle >= 0.90f &&
+                rpmFraction < accelerationDownshiftRpmFraction -> gear - 1
+            gear > 0 && brake <= 0.10f && throttle < 0.90f &&
+                rpmFraction < coastingDownshiftRpmFraction -> gear - 1
+            gear < 6 && brake <= 0.10f && throttle >= 0.90f &&
                 rpmFraction >= upshiftRpmFraction -> gear + 1
             else -> gear
         }
