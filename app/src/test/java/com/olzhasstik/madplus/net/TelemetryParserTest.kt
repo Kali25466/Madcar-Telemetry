@@ -100,6 +100,50 @@ class TelemetryParserTest {
         assertFalse(telemetry.isLocalPlayer)
     }
 
+    @Test
+    fun autoGearShiftsOutgoingLocalStateWithoutChangingThrottle() {
+        val payload = packet().apply {
+            putFloat(this, 39 + 96, 6_500f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 108, 1f)
+        }
+
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                payload,
+                payloadOffset = 0,
+                payloadLength = payload.size,
+                controller = AutoGearboxController(),
+                nowMs = 1_000,
+            ),
+        )
+        assertEquals(5, readInt(payload, 39 + 112))
+        assertEquals(1f, readFloat(payload, 39 + 108))
+    }
+
+    @Test
+    fun autoGearDoesNotUpshiftBelowFullThrottle() {
+        val payload = packet().apply {
+            putFloat(this, 39 + 96, 7_200f)
+            putInt(this, 39 + 100, 1)
+            putFloat(this, 39 + 88, 0f)
+            putFloat(this, 39 + 108, 0.8f)
+        }
+
+        assertFalse(
+            TelemetryParser.applyAutoGear(
+                payload,
+                payloadOffset = 0,
+                payloadLength = payload.size,
+                controller = AutoGearboxController(),
+                nowMs = 1_000,
+            ),
+        )
+        assertEquals(4, readInt(payload, 39 + 112))
+        assertEquals(0.8f, readFloat(payload, 39 + 108))
+    }
+
     private fun packet(
         stateSize: Int = 133,
         prefix: ByteArray = byteArrayOf(
@@ -144,6 +188,15 @@ class TelemetryParserTest {
 
     private fun putFloat(bytes: ByteArray, offset: Int, value: Float) =
         putInt(bytes, offset, value.toBits())
+
+    private fun readFloat(bytes: ByteArray, offset: Int): Float =
+        Float.fromBits(readInt(bytes, offset))
+
+    private fun readInt(bytes: ByteArray, offset: Int): Int =
+        (bytes[offset].toInt() and 0xFF) or
+            ((bytes[offset + 1].toInt() and 0xFF) shl 8) or
+            ((bytes[offset + 2].toInt() and 0xFF) shl 16) or
+            ((bytes[offset + 3].toInt() and 0xFF) shl 24)
 
     private fun putInt(bytes: ByteArray, offset: Int, value: Int) {
         repeat(4) { index -> bytes[offset + index] = (value ushr (index * 8)).toByte() }

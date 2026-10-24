@@ -38,6 +38,7 @@ import com.olzhasstik.madplus.net.PhotonLatencyTracker
 import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
+import com.olzhasstik.madplus.net.AutoGearboxController
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
 import com.olzhasstik.madplus.radar.RadarTelemetryRing
@@ -81,56 +82,6 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-
-class SmartGearboxController(private val redlineRpm: Float = 7509f) {
-    private var currentGear = 1
-    private var lastShiftTimeMs = 0L
-    private val shiftCooldownMs = 150L
-
-    fun calculateOptimalGear(
-        rawRpm: Int,
-        throttle: Float,
-        brake: Float,
-        steering: Float,
-        nowMs: Long
-    ): Int {
-        val rpmPct = rawRpm.toFloat() / redlineRpm
-        val steerMag = Math.abs(steering)
-        
-        if (nowMs - lastShiftTimeMs < shiftCooldownMs) {
-            return currentGear
-        }
-
-        if (brake > 0.10f) {
-            if (rpmPct < 0.82f && currentGear > 1) {
-                currentGear--
-                lastShiftTimeMs = nowMs
-                return currentGear
-            }
-        } 
-        else if (throttle < 0.10f && rpmPct < 0.55f && currentGear > 1) {
-            currentGear--
-            lastShiftTimeMs = nowMs
-            return currentGear
-        }
-
-        if (throttle > 0.60f && steerMag > 0.25f && currentGear in 1..3) {
-            if (rpmPct > 0.78f) { 
-                currentGear++
-                lastShiftTimeMs = nowMs
-                return currentGear
-            }
-        }
-        
-        if (throttle > 0.60f && rpmPct > 0.96f && currentGear < 7) {
-            currentGear++
-            lastShiftTimeMs = nowMs
-            return currentGear
-        }
-
-        return currentGear
-    }
-}
 
 class MadPlusVpnService : VpnService() {
 
@@ -680,7 +631,7 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
-    private val smartGearbox = SmartGearboxController(7509f)
+    private val autoGearbox = AutoGearboxController(7509f)
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -1241,6 +1192,15 @@ class MadPlusVpnService : VpnService() {
 
     private fun relayUdpOut(packet: IPv4Packet.View, udp: UdpDatagram.View, output: FileOutputStream) {
         val session = getOrCreateUdpSession(packet, udp, output) ?: return
+        if (TelemetryParser.isMadcarPort(udp.dstPort)) {
+            TelemetryParser.applyAutoGear(
+                udp.raw,
+                udp.payloadOffset,
+                udp.payloadLength,
+                autoGearbox,
+                SystemClock.elapsedRealtime(),
+            )
+        }
         if (isTelemetryCandidate(
                 srcPort = udp.srcPort,
                 dstPort = udp.dstPort,
@@ -1336,33 +1296,6 @@ class MadPlusVpnService : VpnService() {
                     }
                     continue
                 }
-
-                // --- SMART GEARBOX INJECTION HOOK ---
-                val stateStart = TelemetryParser.vehicleStateStart(
-                    receiveBuffer,
-                    receivePacket.offset + 12,
-                    receivePacket.offset + receivePacket.length,
-                    intArrayOf(0xF3, 0x04, 0x19, 0x02, 0xF5, 0x43),
-                    133
-                )
-                if (stateStart != null) {
-                    val stateEnd = stateStart + 133
-                    val rawRpm = readFloatLE(receiveBuffer, stateStart + 96, stateEnd)?.toInt() ?: 0
-                    val throttle = readFloatLE(receiveBuffer, stateStart + 108, stateEnd) ?: 0f
-                    val brake = readFloatLE(receiveBuffer, stateStart + 88, stateEnd) ?: 0f
-                    val steering = readFloatLE(receiveBuffer, stateStart + 120, stateEnd) ?: 0f
-                    
-                    val optimalGear = smartGearbox.calculateOptimalGear(
-                        rawRpm, throttle, brake, steering, SystemClock.elapsedRealtime()
-                    )
-                    
-                    val gearIndex = stateStart + 112
-                    receiveBuffer[gearIndex] = optimalGear.toByte()
-                    receiveBuffer[gearIndex + 1] = 0x00
-                    receiveBuffer[gearIndex + 2] = 0x00
-                    receiveBuffer[gearIndex + 3] = 0x00
-                }
-                // ------------------------------------
 
                 val nowNanos = System.nanoTime()
                 session.lastActivityNanos = nowNanos
