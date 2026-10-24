@@ -38,7 +38,6 @@ import com.olzhasstik.madplus.net.PhotonLatencyTracker
 import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
-import com.olzhasstik.madplus.net.AutoGearboxController
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
 import com.olzhasstik.madplus.radar.RadarTelemetryRing
@@ -631,8 +630,6 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
-    private val autoGearbox = AutoGearboxController(7509f)
-
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
         isDaemon = true
@@ -1193,12 +1190,10 @@ class MadPlusVpnService : VpnService() {
     private fun relayUdpOut(packet: IPv4Packet.View, udp: UdpDatagram.View, output: FileOutputStream) {
         val session = getOrCreateUdpSession(packet, udp, output) ?: return
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
-            TelemetryParser.applyAutoGear(
+            TelemetryParser.applyFullThrottleRpmCap(
                 udp.raw,
                 udp.payloadOffset,
                 udp.payloadLength,
-                autoGearbox,
-                SystemClock.elapsedRealtime(),
             )
         }
         if (isTelemetryCandidate(

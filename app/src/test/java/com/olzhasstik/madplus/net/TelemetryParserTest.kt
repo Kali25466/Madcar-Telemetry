@@ -101,7 +101,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun autoGearShiftsOutgoingLocalStateWithoutChangingThrottle() {
+    fun fullThrottleRpmHookSets7500WithoutChangingThrottleOrGear() {
         val payload = packet().apply {
             putFloat(this, 39 + 96, 6_500f)
             putInt(this, 39 + 100, 1)
@@ -110,20 +110,19 @@ class TelemetryParserTest {
         }
 
         assertTrue(
-            TelemetryParser.applyAutoGear(
+            TelemetryParser.applyFullThrottleRpmCap(
                 payload,
                 payloadOffset = 0,
                 payloadLength = payload.size,
-                controller = AutoGearboxController(),
-                nowMs = 1_000,
             ),
         )
-        assertEquals(5, readInt(payload, 39 + 112))
+        assertEquals(7_500f, readFloat(payload, 39 + 96))
+        assertEquals(4, readInt(payload, 39 + 112))
         assertEquals(1f, readFloat(payload, 39 + 108))
     }
 
     @Test
-    fun autoGearDoesNotUpshiftBelowFullThrottle() {
+    fun fullThrottleRpmHookPreservesRpmBelowFullThrottle() {
         val payload = packet().apply {
             putFloat(this, 39 + 96, 7_200f)
             putInt(this, 39 + 100, 1)
@@ -132,58 +131,15 @@ class TelemetryParserTest {
         }
 
         assertFalse(
-            TelemetryParser.applyAutoGear(
+            TelemetryParser.applyFullThrottleRpmCap(
                 payload,
                 payloadOffset = 0,
                 payloadLength = payload.size,
-                controller = AutoGearboxController(),
-                nowMs = 1_000,
             ),
         )
+        assertEquals(7_200f, readFloat(payload, 39 + 96))
         assertEquals(4, readInt(payload, 39 + 112))
         assertEquals(0.8f, readFloat(payload, 39 + 108))
-    }
-
-    @Test
-    fun autoGearShortShiftsAtLowerRpm() {
-        val controller = AutoGearboxController()
-
-        assertEquals(
-            5,
-            controller.nextGear(
-                gear = 4,
-                rpm = 6_100f,
-                throttle = 1f,
-                brake = 0f,
-                direction = 1,
-                engineRunning = true,
-                nowMs = 1_000,
-            ),
-        )
-    }
-
-    @Test
-    fun autoGearDownshiftsForCornerExitAndBrakingAtHigherRpm() {
-        val accelerationController = AutoGearboxController()
-        assertEquals(
-            4,
-            accelerationController.nextGear(5, 5_000f, 1f, 0f, 1, true, 1_000),
-        )
-
-        val brakingController = AutoGearboxController()
-        assertEquals(
-            4,
-            brakingController.nextGear(5, 6_300f, 0f, 0.5f, 1, true, 1_000),
-        )
-    }
-
-    @Test
-    fun autoGearKeepsItsChoiceWhenNativeGearFieldChanges() {
-        val controller = AutoGearboxController()
-
-        assertEquals(4, controller.nextGear(4, 5_000f, 0.5f, 0f, 1, true, 1_000))
-        assertEquals(4, controller.nextGear(5, 5_500f, 0.5f, 0f, 1, true, 1_200))
-        assertEquals(5, controller.nextGear(5, 6_100f, 1f, 0f, 1, true, 1_400))
     }
 
     private fun packet(

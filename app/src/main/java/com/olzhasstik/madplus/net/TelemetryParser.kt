@@ -80,12 +80,10 @@ object TelemetryParser {
     fun isMadcarPort(port: Int): Boolean =
         port == 5055 || port == 5056 || port == 5058
 
-    fun applyAutoGear(
+    fun applyFullThrottleRpmCap(
         payload: ByteArray,
         payloadOffset: Int,
         payloadLength: Int,
-        controller: AutoGearboxController,
-        nowMs: Long,
     ): Boolean {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE ||
             payloadOffset > payload.size || payloadLength > payload.size - payloadOffset
@@ -126,22 +124,14 @@ object TelemetryParser {
                 VEHICLE_STATE_SIZE,
             ) ?: return@repeat
             val stateEnd = stateStart + VEHICLE_STATE_SIZE
-            val gear = readUInt32LE(payload, stateStart + GEAR, stateEnd) ?: return@repeat
             val rpm = readFloatLE(payload, stateStart + RPM, stateEnd) ?: return@repeat
-            val brake = readFloatLE(payload, stateStart + BRAKE, stateEnd) ?: return@repeat
-            val direction = readUInt32LE(payload, stateStart + DIRECTION, stateEnd) ?: return@repeat
             val throttle = readFloatLE(payload, stateStart + THROTTLE, stateEnd) ?: return@repeat
-            val engineRunning = payload[stateStart + ENGINE_RUNNING].toInt() != 0
-            if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
-                !throttle.isFinite() || throttle !in 0f..1f ||
-                brake !in 0f..1f || direction !in -1..1
+            if (!rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
+                !throttle.isFinite() || throttle !in 0f..1f
             ) return@repeat
 
-            val nextGear = controller.nextGear(
-                gear, rpm, throttle, brake, direction, engineRunning, nowMs,
-            )
-            if (nextGear != null && nextGear != gear) {
-                writeUInt32LE(payload, stateStart + GEAR, nextGear)
+            if (throttle >= 0.999f && rpm != 7_500f) {
+                writeFloatLE(payload, stateStart + RPM, 7_500f)
                 changed = true
             }
         }
@@ -300,11 +290,12 @@ object TelemetryParser {
             ((data[offset + 2].toInt() and 0xFF) shl 8) or
             (data[offset + 3].toInt() and 0xFF)
 
-    private fun writeUInt32LE(data: ByteArray, offset: Int, value: Int) {
-        data[offset] = value.toByte()
-        data[offset + 1] = (value ushr 8).toByte()
-        data[offset + 2] = (value ushr 16).toByte()
-        data[offset + 3] = (value ushr 24).toByte()
+    private fun writeFloatLE(data: ByteArray, offset: Int, value: Float) {
+        val bits = value.toBits()
+        data[offset] = bits.toByte()
+        data[offset + 1] = (bits ushr 8).toByte()
+        data[offset + 2] = (bits ushr 16).toByte()
+        data[offset + 3] = (bits ushr 24).toByte()
     }
 
     private fun vehicleStateStart(
