@@ -40,6 +40,7 @@ import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
 import com.olzhasstik.madplus.net.AutoGearboxController
 import com.olzhasstik.madplus.net.GearboxCapabilityStore
+import com.olzhasstik.madplus.net.ManualGearCommandQueue
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
 import com.olzhasstik.madplus.radar.RadarTelemetryRing

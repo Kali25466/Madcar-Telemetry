@@ -22,7 +22,7 @@ internal class ManualGearControlsOverlay(
     private val preferences = appContext.getSharedPreferences("madplus_settings", Context.MODE_PRIVATE)
     private val density = appContext.resources.displayMetrics.density
     private var attached = false
-    private val controls = LinearLayout(appContext).apply {
+    private val controls: LinearLayout = LinearLayout(appContext).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -102,7 +102,7 @@ internal class ManualGearControlsOverlay(
         attached = false
     }
 
-    private fun gearButton(label: String, description: String, onClick: () -> Unit) =
+    private fun gearButton(label: String, description: String, onClick: () -> Unit): Button =
         Button(appContext).apply {
             text = label
             contentDescription = description

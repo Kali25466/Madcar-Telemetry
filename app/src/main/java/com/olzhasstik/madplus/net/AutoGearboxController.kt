@@ -165,6 +165,17 @@ class AutoGearboxController(
         downshiftArmed = true
     }
 
+    private fun updateShiftArms(rpmFraction: Float) {
+        if (rpmFraction <= shiftRearmRpmFraction) upshiftArmed = true
+        if (rpmFraction >= maxOf(
+                accelerationDownshiftRpmFraction,
+                cornerExitDownshiftRpmFraction,
+                brakingDownshiftRpmFraction,
+                coastingDownshiftRpmFraction,
+            ) + 0.08f
+        ) downshiftArmed = true
+    }
+
     private companion object {
         const val BRAKE_INPUT_THRESHOLD = 0.10f
     }
