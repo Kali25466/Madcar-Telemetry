@@ -66,7 +66,6 @@ import java.net.DatagramSocket
 import java.net.SocketTimeoutException
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ArrayBlockingQueue
@@ -81,6 +80,56 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+class SmartGearboxController(private val redlineRpm: Float = 7509f) {
+    private var currentGear = 1
+    private var lastShiftTimeMs = 0L
+    private val shiftCooldownMs = 150L
+
+    fun calculateOptimalGear(
+        rawRpm: Int,
+        throttle: Float,
+        brake: Float,
+        steering: Float,
+        nowMs: Long
+    ): Int {
+        val rpmPct = rawRpm.toFloat() / redlineRpm
+        val steerMag = Math.abs(steering)
+        
+        if (nowMs - lastShiftTimeMs < shiftCooldownMs) {
+            return currentGear
+        }
+
+        if (brake > 0.10f) {
+            if (rpmPct < 0.82f && currentGear > 1) {
+                currentGear--
+                lastShiftTimeMs = nowMs
+                return currentGear
+            }
+        } 
+        else if (throttle < 0.10f && rpmPct < 0.55f && currentGear > 1) {
+            currentGear--
+            lastShiftTimeMs = nowMs
+            return currentGear
+        }
+
+        if (throttle > 0.60f && steerMag > 0.25f && currentGear in 1..3) {
+            if (rpmPct > 0.78f) { 
+                currentGear++
+                lastShiftTimeMs = nowMs
+                return currentGear
+            }
+        }
+        
+        if (throttle > 0.60f && rpmPct > 0.96f && currentGear < 7) {
+            currentGear++
+            lastShiftTimeMs = nowMs
+            return currentGear
+        }
+
+        return currentGear
+    }
+}
 
 class MadPlusVpnService : VpnService() {
 
@@ -630,6 +679,8 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
+    private val smartGearbox = SmartGearboxController(7509f)
+
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
         isDaemon = true
@@ -783,7 +834,7 @@ class MadPlusVpnService : VpnService() {
                     hideRadar()
                     hideProximity()
                     hideLapTimer()
-                    hideHazardHud()
+                    hideDelta()
                     hideLeaderboard()
                 }
                 val state = FlagStateBus.current()
@@ -1222,7 +1273,6 @@ class MadPlusVpnService : VpnService() {
         udp: UdpDatagram.View,
         output: FileOutputStream,
     ): UdpSession? {
-        // udp is reused by the TUN reader; never dereference it in the async receiver.
         val localPort = udp.srcPort
         val existing = udpSessions[localPort]
         if (existing != null && existing.remoteIp == packet.dstIp &&
@@ -1285,6 +1335,34 @@ class MadPlusVpnService : VpnService() {
                     }
                     continue
                 }
+
+                // --- SMART GEARBOX INJECTION HOOK ---
+                val stateStart = TelemetryParser.vehicleStateStart(
+                    receiveBuffer,
+                    receivePacket.offset + 12,
+                    receivePacket.offset + receivePacket.length,
+                    intArrayOf(0xF3, 0x04, 0x19, 0x02, 0xF5, 0x43),
+                    133
+                )
+                if (stateStart != null) {
+                    val stateEnd = stateStart + 133
+                    val rawRpm = readFloatLE(receiveBuffer, stateStart + 96, stateEnd)?.toInt() ?: 0
+                    val throttle = readFloatLE(receiveBuffer, stateStart + 108, stateEnd) ?: 0f
+                    val brake = readFloatLE(receiveBuffer, stateStart + 88, stateEnd) ?: 0f
+                    val steering = readFloatLE(receiveBuffer, stateStart + 120, stateEnd) ?: 0f
+                    
+                    val optimalGear = smartGearbox.calculateOptimalGear(
+                        rawRpm, throttle, brake, steering, SystemClock.elapsedRealtime()
+                    )
+                    
+                    val gearIndex = stateStart + 112
+                    receiveBuffer[gearIndex] = optimalGear.toByte()
+                    receiveBuffer[gearIndex + 1] = 0x00
+                    receiveBuffer[gearIndex + 2] = 0x00
+                    receiveBuffer[gearIndex + 3] = 0x00
+                }
+                // ------------------------------------
+
                 val nowNanos = System.nanoTime()
                 session.lastActivityNanos = nowNanos
                 val replyLength = IPv4Packet.writeUdpReply(
@@ -1325,6 +1403,15 @@ class MadPlusVpnService : VpnService() {
             udpSessions.remove(localPort, session)
             runCatching { session.socket.close() }
         }
+    }
+
+    private fun readFloatLE(data: ByteArray, offset: Int, endExclusive: Int): Float? {
+        if (offset < 0 || offset + 4 > endExclusive) return null
+        val bits = (data[offset].toInt() and 0xFF) or
+            ((data[offset + 1].toInt() and 0xFF) shl 8) or
+            ((data[offset + 2].toInt() and 0xFF) shl 16) or
+            ((data[offset + 3].toInt() and 0xFF) shl 24)
+        return Float.fromBits(bits)
     }
 
     private fun cleanupIdleUdpSessions(nowNanos: Long) {
@@ -3204,8 +3291,6 @@ class MadPlusVpnService : VpnService() {
         )
     }
 
-    // Hub ekranlari (Home, Profile, TrackDetail "Your best lap" / WR kiyasi) PB'yi
-    // TrackRecordsStore'dan okuyor; LapTracker ise kendi prefs'ine yaziyor. Ikisini burada bagliyoruz.
     private val sessionStore by lazy { com.olzhasstik.madplus.auth.SessionStore(applicationContext) }
     private val trackRecords by lazy { com.olzhasstik.madplus.hub.data.TrackRecordsStore(applicationContext) }
     @Volatile private var pbBackfillDone = false
@@ -3454,7 +3539,6 @@ class MadPlusVpnService : VpnService() {
         speedHistorySize = 0
     }
 
-    /** Copies the latest telemetry (already read into [hudFrame]) into a community HUD frame. */
     private fun fillCustomFrame(frame: CustomHudView.Frame) {
         frame.speed = hudFrame.speed
         frame.gear = hudFrame.gear
