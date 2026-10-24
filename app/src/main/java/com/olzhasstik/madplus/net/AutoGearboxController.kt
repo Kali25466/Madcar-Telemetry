@@ -5,12 +5,14 @@ class AutoGearboxController(
     private val redlineRpm: Float = 7_509f,
     private val shiftCooldownMs: Long = 350L,
     private val shiftAckTimeoutMs: Long = 1_500L,
-    private val upshiftRpmFraction: Float = 0.78f,
-    private val accelerationDownshiftRpmFraction: Float = 0.66f,
-    private val cornerExitDownshiftRpmFraction: Float = 0.72f,
+    private val fullThrottleUpshiftRpmFraction: Float = 0.78f,
+    private val partialThrottleUpshiftRpmFraction: Float = 0.75f,
     private val brakingDownshiftRpmFraction: Float = 0.70f,
+    private val cornerExitDownshiftRpmFraction: Float = 0.72f,
+    private val accelerationDownshiftRpmFraction: Float = 0.66f,
     private val coastingDownshiftRpmFraction: Float = 0.55f,
-    private val shiftRearmRpmFraction: Float = 0.72f,
+    private val upshiftRearmRpmFraction: Float = 0.72f,
+    private val downshiftRearmRpmFraction: Float = 0.82f,
 ) {
     private var controlledGear: Int? = null
     private var maximumGear = maximumSupportedGear
@@ -23,7 +25,6 @@ class AutoGearboxController(
     private var activeGearLimit = maximumSupportedGear
     private var initialized = false
 
-    @Synchronized
     fun nextGear(
         gear: Int,
         rpm: Float,
@@ -35,10 +36,8 @@ class AutoGearboxController(
         engineRunning: Boolean,
         changingGear: Boolean,
         nowMs: Long,
-        preferredGear: Int? = null,
         profileKey: String? = null,
         maximumGearLimit: Int? = null,
-        onUnsupportedGear: ((Int) -> Unit)? = null,
     ): Int? {
         val gearLimit = maximumGearLimit ?: maximumSupportedGear
         if (maximumSupportedGear !in 1..6 || gearLimit !in 1..maximumSupportedGear ||
@@ -57,10 +56,7 @@ class AutoGearboxController(
             activeGearLimit = gearLimit
             initialized = true
         }
-        if (profileKey != null && preferredGear == null) {
-            reset(gear, gearLimit)
-            return null
-        }
+
         if (direction != 1 || !engineRunning) {
             reset(gear, activeGearLimit)
             return null
@@ -72,15 +68,11 @@ class AutoGearboxController(
                 controlledGear = gear
                 pendingGear = null
                 lastShiftMs = nowMs
+                updateShiftArms(rpm / redlineRpm)
                 return gear
             }
             if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
-                if (pending > gear) {
-                    upshiftArmed = true
-                    onUnsupportedGear?.invoke(gear)
-                } else {
-                    downshiftArmed = true
-                }
+                if (pending > gear) upshiftArmed = true else downshiftArmed = true
                 pendingGear = null
                 controlledGear = gear
                 lastShiftMs = nowMs
@@ -93,46 +85,39 @@ class AutoGearboxController(
         val current = controlledGear ?: gear.also { controlledGear = it }
         if (changingGear || clutch >= 0.5f) return current
         val rpmFraction = rpm / redlineRpm
-        if (rpmFraction <= shiftRearmRpmFraction) upshiftArmed = true
-        if (rpmFraction >= maxOf(
-                accelerationDownshiftRpmFraction,
-                cornerExitDownshiftRpmFraction,
-                brakingDownshiftRpmFraction,
-                coastingDownshiftRpmFraction,
-            ) + 0.08f
-        ) downshiftArmed = true
-        if (lastShiftMs != Long.MIN_VALUE && nowMs - lastShiftMs < shiftCooldownMs) return current
-
-        val next = if (profileKey != null) {
-            val scheduledGear = preferredGear?.takeIf { it in 0..maximumGear } ?: return current
-            if (scheduledGear == current) current
-            else current + if (scheduledGear > current) 1 else -1
-        } else {
-            when {
-                downshiftArmed && current > 0 && brake > BRAKE_INPUT_THRESHOLD &&
-                    rpmFraction <= brakingDownshiftRpmFraction ->
-                    current - 1
-                downshiftArmed && current > 0 && brake <= BRAKE_INPUT_THRESHOLD &&
-                    throttle >= 0.75f && kotlin.math.abs(steering) >= 0.30f &&
-                    rpmFraction <= cornerExitDownshiftRpmFraction ->
-                    current - 1
-                downshiftArmed && current > 0 && brake <= BRAKE_INPUT_THRESHOLD &&
-                    throttle >= 0.90f && rpmFraction <= accelerationDownshiftRpmFraction ->
-                    current - 1
-                downshiftArmed && current > 0 && brake <= BRAKE_INPUT_THRESHOLD &&
-                    throttle < 0.15f && rpmFraction <= coastingDownshiftRpmFraction ->
-                    current - 1
-                upshiftArmed && current < maximumGear && brake <= BRAKE_INPUT_THRESHOLD &&
-                    throttle >= 0.90f && rpmFraction >= upshiftRpmFraction ->
-                    current + 1
-                upshiftArmed && current < maximumGear && brake <= BRAKE_INPUT_THRESHOLD &&
-                    throttle >= 0.70f && rpmFraction >= upshiftRpmFraction ->
-                    current + 1
-                else -> current
-            }
+        updateShiftArms(rpmFraction)
+        if (lastShiftMs != Long.MIN_VALUE && nowMs - lastShiftMs < shiftCooldownMs) {
+            return current
         }
 
-        if (next !in 0..maximumGear) return current
+        val next = when {
+            brake > BRAKE_INPUT_THRESHOLD && downshiftArmed && current > 0 &&
+                rpmFraction <= brakingDownshiftRpmFraction ->
+                current - 1
+            brake <= BRAKE_INPUT_THRESHOLD && throttle >= CORNER_EXIT_THROTTLE_THRESHOLD &&
+                kotlin.math.abs(steering) >= CORNERING_STEERING_THRESHOLD &&
+                downshiftArmed && current > 0 &&
+                rpmFraction <= cornerExitDownshiftRpmFraction ->
+                current - 1
+            brake <= BRAKE_INPUT_THRESHOLD && throttle >= FULL_THROTTLE_THRESHOLD &&
+                downshiftArmed && current > 0 &&
+                rpmFraction <= accelerationDownshiftRpmFraction ->
+                current - 1
+            brake <= BRAKE_INPUT_THRESHOLD && throttle < COASTING_THROTTLE_THRESHOLD &&
+                downshiftArmed && current > 0 &&
+                rpmFraction <= coastingDownshiftRpmFraction ->
+                current - 1
+            brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
+                upshiftArmed && throttle >= FULL_THROTTLE_THRESHOLD &&
+                rpmFraction >= fullThrottleUpshiftRpmFraction ->
+                current + 1
+            brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
+                upshiftArmed && throttle >= PARTIAL_THROTTLE_THRESHOLD &&
+                rpmFraction >= partialThrottleUpshiftRpmFraction ->
+                current + 1
+            else -> current
+        }
+
         if (next != current) {
             pendingGear = next
             pendingSinceMs = nowMs
@@ -143,16 +128,9 @@ class AutoGearboxController(
         return current
     }
 
-    @Synchronized
-    fun resetForModeChange() {
-        controlledGear = null
-        pendingGear = null
-        pendingSinceMs = 0L
-        lastShiftMs = Long.MIN_VALUE
-        upshiftArmed = true
-        downshiftArmed = true
-        initialized = false
-        activeProfileKey = null
+    private fun updateShiftArms(rpmFraction: Float) {
+        if (rpmFraction <= upshiftRearmRpmFraction) upshiftArmed = true
+        if (rpmFraction >= downshiftRearmRpmFraction) downshiftArmed = true
     }
 
     private fun reset(gear: Int, gearLimit: Int) {
@@ -167,5 +145,10 @@ class AutoGearboxController(
 
     private companion object {
         const val BRAKE_INPUT_THRESHOLD = 0.10f
+        const val FULL_THROTTLE_THRESHOLD = 0.90f
+        const val PARTIAL_THROTTLE_THRESHOLD = 0.70f
+        const val CORNER_EXIT_THROTTLE_THRESHOLD = 0.75f
+        const val CORNERING_STEERING_THRESHOLD = 0.30f
+        const val COASTING_THROTTLE_THRESHOLD = 0.15f
     }
 }

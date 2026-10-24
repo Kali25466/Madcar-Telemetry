@@ -134,7 +134,6 @@ class MadPlusVpnService : VpnService() {
         const val PREF_HAZARD_SCALE = "hazard_hud_scale"
         const val PREF_HAZARD_OPACITY = "hazard_hud_opacity"
         const val PREF_START_LIGHTS_ENABLED = "start_lights_enabled"
-        const val PREF_MANUAL_GEAR_ENABLED = "manual_gear_controls_enabled"
         const val PREF_START_LIGHTS_X = "start_lights_pos_x"
         const val PREF_START_LIGHTS_Y = "start_lights_pos_y"
         const val PREF_START_LIGHTS_SCALE = "start_lights_scale"
@@ -283,20 +282,15 @@ class MadPlusVpnService : VpnService() {
     @Volatile private var hazardEnabledState = true
     @Volatile private var startLightsEnabledState = true
     @Volatile private var leaderboardEnabledState = false
-    @Volatile private var manualGearEnabledState = false
     private val featureSettingsListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == PREF_HUD_ENABLED || key == PREF_RADAR_ENABLED ||
                 key == PREF_PROXIMITY_ENABLED ||
                 key == PREF_LAP_TIMER_ENABLED || key == PREF_DELTA_ENABLED ||
                 key == PREF_HAZARD_ENABLED || key == PREF_START_LIGHTS_ENABLED ||
-                key == PREF_LEADERBOARD_ENABLED || key == PREF_MANUAL_GEAR_ENABLED
+                key == PREF_LEADERBOARD_ENABLED
             ) {
                 refreshFeatureSettings()
-            }
-            if (key == PREF_MANUAL_GEAR_ENABLED) {
-                autoGearbox.resetForModeChange()
-                manualGearQueue.clear()
             }
             if (key == PREF_CHAMY_DATA_COLLECTION && running) {
                 if (settings.getBoolean(PREF_CHAMY_DATA_COLLECTION, false)) {
@@ -352,7 +346,6 @@ class MadPlusVpnService : VpnService() {
     private var hazardCustomState = FlagState.NONE
     private var startLightsWindow: OverlayWindow? = null
     private var startLightsView: StartLightsHudView? = null
-    private var manualGearControlsOverlay: com.olzhasstik.madplus.overlay.ManualGearControlsOverlay? = null
     private var startLightsGeneration = 0L
     @Volatile private var activeStartLightsCue: StartLightsCue? = null
     private val customLiveFrame = CustomHudView.Frame()
@@ -640,7 +633,6 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiGear: String? = null
 
     private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
-    private val manualGearQueue = ManualGearCommandQueue()
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -1203,45 +1195,18 @@ class MadPlusVpnService : VpnService() {
         val session = getOrCreateUdpSession(packet, udp, output) ?: return
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
             val carId = PhotonPlayerTracker.shared.localCarId
+            val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
             val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
-            val nowMs = SystemClock.elapsedRealtime()
-            if (manualGearEnabledState) {
-                TelemetryParser.applyManualGear(
-                    udp.raw,
-                    udp.payloadOffset,
-                    udp.payloadLength,
-                    manualGearQueue,
-                    enabled = true,
-                    maximumGear = maximumGearLimit,
-                    nowMs = nowMs,
-                )
-            } else {
-                val trackId = lapTracker.currentTrackId
-                val selectedLap = trackId?.let {
-                    com.olzhasstik.madplus.hub.data.ManualGearLapStore.selected(applicationContext, it)
-                }
-                if (selectedLap != null) {
-                    TelemetryParser.applyAutoGear(
-                        udp.raw,
-                        udp.payloadOffset,
-                        udp.payloadLength,
-                        autoGearbox,
-                        nowMs,
-                        preferredGearAt = { x, y, z ->
-                            lapTracker.projectCurrentTrack(x, z, y)?.let { position ->
-                                com.olzhasstik.madplus.hub.data.ManualGearLapStore.gearAt(
-                                    applicationContext,
-                                    trackId,
-                                    position.distanceFromFinish / position.ringLength,
-                                    carId,
-                                )
-                            }
-                        },
-                        profileKey = "$trackId:${selectedLap.id}:$carId",
-                        maximumGearLimit = maximumGearLimit,
-                    )
-                }
-            }
+            val profileKey = carId?.let { "car-$it" } ?: carClass?.name
+            TelemetryParser.applyAutoGear(
+                udp.raw,
+                udp.payloadOffset,
+                udp.payloadLength,
+                autoGearbox,
+                SystemClock.elapsedRealtime(),
+                profileKey = profileKey,
+                maximumGearLimit = maximumGearLimit,
+            )
         }
         if (isTelemetryCandidate(
                 srcPort = udp.srcPort,
@@ -1546,7 +1511,6 @@ class MadPlusVpnService : VpnService() {
                     throttle,
                     brake,
                     steering,
-                    manualGearEnabledState,
                 )
                 trainingCollector.onSample(
                     gameClock, x, y, z, rotX, rotY, rotZ, rotW,
@@ -1974,7 +1938,6 @@ class MadPlusVpnService : VpnService() {
         hazardEnabledState = settings.getBoolean(PREF_HAZARD_ENABLED, true)
         startLightsEnabledState = settings.getBoolean(PREF_START_LIGHTS_ENABLED, true)
         leaderboardEnabledState = settings.getBoolean(PREF_LEADERBOARD_ENABLED, false)
-        manualGearEnabledState = settings.getBoolean(PREF_MANUAL_GEAR_ENABLED, false)
     }
 
     private fun showOverlay(editMode: Boolean) {
@@ -2041,7 +2004,6 @@ class MadPlusVpnService : VpnService() {
             MadPlusState.hudPermissionMissing = true
             return
         }
-
         radarOnlyNearby = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .getBoolean(PREF_RADAR_ONLY_NEARBY, false)
         if (radarWindow != null) {
@@ -2079,35 +2041,6 @@ class MadPlusVpnService : VpnService() {
             hideRadar()
             Log.e(TAG, "Radar overlay could not be shown", e)
             MadPlusState.hudPermissionMissing = true
-        }
-    }
-
-    private fun showManualGearControls() {
-        if (!Settings.canDrawOverlays(this)) {
-            MadPlusState.hudPermissionMissing = true
-            return
-        }
-        if (manualGearControlsOverlay != null) return
-        try {
-            manualGearControlsOverlay = com.olzhasstik.madplus.overlay.ManualGearControlsOverlay(
-                this,
-                onUpshift = { manualGearQueue.request(1) },
-                onDownshift = { manualGearQueue.request(-1) },
-            ).also { it.show() }
-        } catch (error: Exception) {
-            manualGearControlsOverlay = null
-            Log.e(TAG, "Manual gear controls could not be shown", error)
-            MadPlusState.hudPermissionMissing = true
-        }
-    }
-
-    private fun hideManualGearControls() {
-        try {
-            manualGearControlsOverlay?.hide()
-        } catch (error: Exception) {
-            Log.e(TAG, "Manual gear controls could not be hidden", error)
-        } finally {
-            manualGearControlsOverlay = null
         }
     }
 
@@ -2398,10 +2331,9 @@ class MadPlusVpnService : VpnService() {
             hideLeaderboard()
             hideHazardHud()
             hideStartLightsHud()
-            hideManualGearControls()
             MadPlusState.hudPermissionMissing = running &&
                 (hudEnabled() || radarEnabled() || proximityEnabled() || lapTimerEnabled() || deltaEnabled() ||
-                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled() || manualGearEnabledState)
+                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled())
             return
         }
         MadPlusState.hudPermissionMissing = false
@@ -2439,8 +2371,6 @@ class MadPlusVpnService : VpnService() {
                 hideStartLightsHud()
             }
         }
-        if (manualGearEnabledState && running) showManualGearControls()
-        else hideManualGearControls()
     }
 
     
@@ -2463,7 +2393,6 @@ class MadPlusVpnService : VpnService() {
             hideHazardHud()
             activeStartLightsCue = null
             hideStartLightsHud()
-            hideManualGearControls()
         }
         stopIfIdle()
     }
@@ -2473,7 +2402,6 @@ class MadPlusVpnService : VpnService() {
             lapTimerWindow == null &&
             deltaWindow == null && leaderboardWindow == null &&
             hazardWindow == null && startLightsWindow == null && telemetryRecorder == null
-            && manualGearControlsOverlay == null
         ) stopSelf()
     }
 
@@ -2483,10 +2411,6 @@ class MadPlusVpnService : VpnService() {
             overlayRefreshPending.set(false)
             syncOverlays()
         }
-    }
-
-    fun resetGearboxProfile() {
-        autoGearbox.resetForModeChange()
     }
 
     

@@ -18,23 +18,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
 import com.olzhasstik.madplus.MadPlusVpnService
-import com.olzhasstik.madplus.hub.data.ManualGearLapStore
 import com.olzhasstik.madplus.hub.i18n.AppLanguage
 import com.olzhasstik.madplus.hub.i18n.LocalStrings
 import com.olzhasstik.madplus.hub.theme.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -50,26 +42,10 @@ fun SettingsScreen(
     onChamyDataCollectionChange: (Boolean) -> Unit,
     onDeleteSharedLapTraces: () -> Unit,
     onDeleteSharedSessionLapTimes: () -> Unit,
-    manualGearEnabled: Boolean = false,
-    onManualGearEnabledChange: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val strings = LocalStrings.current
     var showLapTraceDeleteConfirmation by remember { mutableStateOf(false) }
     var showSessionLapDeleteConfirmation by remember { mutableStateOf(false) }
-    var showManualLapPicker by remember { mutableStateOf(false) }
-    var manualLaps by remember {
-        mutableStateOf(emptyList<com.olzhasstik.madplus.hub.data.ManualGearLapSummary>())
-    }
-    LaunchedEffect(Unit) {
-        manualLaps = withContext(Dispatchers.IO) { ManualGearLapStore.summaries(context) }
-    }
-    LaunchedEffect(showManualLapPicker) {
-        if (showManualLapPicker) {
-            manualLaps = withContext(Dispatchers.IO) { ManualGearLapStore.summaries(context) }
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -169,52 +145,6 @@ fun SettingsScreen(
                 title = strings.hudLayout,
                 subtitle = strings.hudLayoutDesc,
                 onClick = onOpenHudLayout,
-            )
-        }
-
-        SettingsSection(
-            title = "Manual gearbox",
-            subtitle = "Record every lap while manual mode is on. With manual mode off, the selected lap can drive automatic gear changes on that track.",
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Manual shift buttons", color = HubTextPrimary,
-                        style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Enabling this disables automatic shifting and records each completed lap to JSON.",
-                        color = HubTextTertiary,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Switch(
-                    checked = manualGearEnabled,
-                    onCheckedChange = onManualGearEnabledChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = HubGreen,
-                        checkedTrackColor = HubGreenDim,
-                    ),
-                )
-            }
-            SectionDivider()
-            val selectedCount = manualLaps.count {
-                ManualGearLapStore.selectedId(context, it.trackId) == it.id
-            }
-            PlainRow(
-                title = "Choose a lap for automatic shifting",
-                subtitle = if (manualLaps.isEmpty()) {
-                    "No recorded manual laps yet."
-                } else {
-                    "${manualLaps.size} saved laps · $selectedCount selected track profile(s)"
-                },
-                actionLabel = "Choose",
-                onClick = {
-                    showManualLapPicker = true
-                },
             )
         }
 
@@ -344,66 +274,6 @@ fun SettingsScreen(
                 TextButton(onClick = { showSessionLapDeleteConfirmation = false }) {
                     Text("Cancel")
                 }
-            },
-        )
-    }
-    if (showManualLapPicker) {
-        AlertDialog(
-            onDismissRequest = { showManualLapPicker = false },
-            title = { Text("Choose a manual lap profile") },
-            text = {
-                if (manualLaps.isEmpty()) {
-                    Text("Enable manual shift buttons and complete a lap to create a profile.")
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        manualLaps.forEach { lap ->
-                            val selected = ManualGearLapStore.selectedId(context, lap.trackId) == lap.id
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        withContext(Dispatchers.IO) {
-                                            ManualGearLapStore.select(context, lap.trackId, lap.id)
-                                        }
-                                        MadPlusVpnService.instance?.resetGearboxProfile()
-                                        showManualLapPicker = false
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Text(
-                                        "${lap.trackId}${if (selected) " · ACTIVE" else ""}",
-                                        color = if (selected) HubGreen else HubTextPrimary,
-                                    )
-                                    Text(
-                                        "${String.format(Locale.US, "%.3f", lap.lapTimeMs / 1000f)} s · " +
-                                            "${lap.shiftCount} shifts · car ${lap.carId ?: "unknown"}",
-                                        color = HubTextTertiary,
-                                        style = MaterialTheme.typography.labelSmall,
-                                    )
-                                }
-                            }
-                        }
-                        TextButton(
-                            onClick = {
-                                ManualGearLapStore.clearSelected(context)
-                                MadPlusVpnService.instance?.resetGearboxProfile()
-                                showManualLapPicker = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("Clear all selected profiles", color = HubTextSecondary)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showManualLapPicker = false }) { Text("Close") }
             },
         )
     }

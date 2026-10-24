@@ -307,12 +307,6 @@ private fun HubRoot(
     var startLightsOpacity by remember { mutableStateOf(MadPlusPrefs.startLightsOpacity(context)) }
     var startLightsPlaced by remember { mutableStateOf(MadPlusPrefs.isStartLightsPlaced(context)) }
     var leaderboardEnabled by remember { mutableStateOf(MadPlusPrefs.leaderboardEnabled(context)) }
-    var manualGearEnabled by remember {
-        mutableStateOf(
-            context.getSharedPreferences(MadPlusVpnService.PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                .getBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, false),
-        )
-    }
     var leaderboardScale by remember { mutableStateOf(MadPlusPrefs.leaderboardScale(context)) }
     var leaderboardOpacity by remember { mutableStateOf(MadPlusPrefs.leaderboardOpacity(context)) }
     var leaderboardPlaced by remember { mutableStateOf(MadPlusPrefs.isLeaderboardPlaced(context)) }
@@ -410,7 +404,7 @@ private fun HubRoot(
         }
         if (MadPlusState.sessionActive &&
             (hudEnabled || radarEnabled || proximityEnabled || lapTimerEnabled || hazardEnabled ||
-                startLightsEnabled || leaderboardEnabled || manualGearEnabled) &&
+                startLightsEnabled || leaderboardEnabled) &&
             !Settings.canDrawOverlays(context)) {
             requestOverlayPermission(MadPlusVpnService.ACTION_OVERLAYS_SYNC)
         }
@@ -881,15 +875,6 @@ private fun HubRoot(
                         },
                         onDeleteSharedLapTraces = deleteSharedLapTraces,
                         onDeleteSharedSessionLapTimes = deleteSharedSessionLapTimes,
-                        manualGearEnabled = manualGearEnabled,
-                        onManualGearEnabledChange = { enabled ->
-                            manualGearEnabled = enabled
-                            context.getSharedPreferences(
-                                MadPlusVpnService.PREFS_NAME,
-                                android.content.Context.MODE_PRIVATE,
-                            ).edit().putBoolean(MadPlusVpnService.PREF_MANUAL_GEAR_ENABLED, enabled).apply()
-                            applyOverlayPreferences()
-                        },
                     )
                 }
 
