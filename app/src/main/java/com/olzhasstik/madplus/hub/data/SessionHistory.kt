@@ -347,7 +347,6 @@ object SessionRecorder {
                         restoreTraceCandidate(candidate)
                     } else {
                         LapTraceStore.save(context, trace)
-                        AdaptiveGearboxProfileStore.get(context).recordBestLap(trace)
                     }
                 } catch (error: Exception) {
                     restoreTraceCandidate(candidate)

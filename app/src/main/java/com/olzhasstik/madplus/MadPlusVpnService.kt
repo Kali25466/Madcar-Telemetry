@@ -632,8 +632,8 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiGear: String? = null
 
     private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
-    private val adaptiveGearboxProfiles by lazy {
-        com.olzhasstik.madplus.hub.data.AdaptiveGearboxProfileStore.get(applicationContext)
+    private val gearboxCapabilityStore by lazy {
+        com.olzhasstik.madplus.hub.data.GearboxCapabilityStore.get(applicationContext)
     }
 
     private val networkThreadFactory = ThreadFactory { runnable ->
@@ -1198,8 +1198,9 @@ class MadPlusVpnService : VpnService() {
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
             val carId = PhotonPlayerTracker.shared.localCarId
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
-            val maximumGearLimit = adaptiveGearboxProfiles.maximumGearForCar(carId)
-            val profileKey = carId?.let { "car-$it" } ?: carClass?.name
+            val trackId = lapTracker.currentTrackId
+            val maximumGearLimit = gearboxCapabilityStore.maximumGearForCar(carId)
+            val profileKey = "${carId?.let { "car-$it" } ?: carClass?.name}:$trackId"
             TelemetryParser.applyAutoGear(
                 udp.raw,
                 udp.payloadOffset,
@@ -1207,20 +1208,19 @@ class MadPlusVpnService : VpnService() {
                 autoGearbox,
                 SystemClock.elapsedRealtime(),
                 preferredGearAt = { x, y, z ->
-                    val trackId = lapTracker.currentTrackId
                     val position = lapTracker.projectCurrentTrack(x, z, y)
                     position?.let {
-                        adaptiveGearboxProfiles.preferredGear(
-                            carId,
-                            trackId,
-                            it.distanceFromFinish / it.ringLength,
+                        com.olzhasstik.madplus.hub.telemetry.TrackGeometryGearSchedule.preferredGear(
+                            trackId = trackId,
+                            distanceFraction = it.distanceFromFinish / it.ringLength,
+                            carClass = carClass,
                         )
                     }
                 },
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
                 onUnsupportedGear = { actualGear ->
-                    adaptiveGearboxProfiles.recordUnsupportedGear(carId, actualGear)
+                    gearboxCapabilityStore.recordUnsupportedGear(carId, actualGear)
                 },
             )
         }

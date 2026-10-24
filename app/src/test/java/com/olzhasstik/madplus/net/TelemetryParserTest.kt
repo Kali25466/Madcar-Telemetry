@@ -266,7 +266,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun adaptiveGearScheduleShiftsOneAcknowledgedStepAtATime() {
+    fun trackGearScheduleShiftsOneAcknowledgedStepAtATime() {
         val controller = AutoGearboxController()
         val request = packet().apply {
             putFloat(this, 39 + 96, 6_100f)
@@ -336,7 +336,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun learnedGearScheduleHonorsFiveGearCarLimit() {
+    fun scheduledGearHonorsFiveGearCarLimit() {
         val target = AutoGearboxController().nextGear(
             gear = 5,
             rpm = 7_400f,

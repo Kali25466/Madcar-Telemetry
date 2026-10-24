@@ -98,19 +98,19 @@ class AutoGearboxController(
             return current
         }
 
-        val learnedGear = preferredGear?.takeIf { it in 1..maximumGear }
+        val scheduledGear = preferredGear?.takeIf { it in 0..maximumGear }
         val next = when {
-            learnedGear != null && upshiftArmed && learnedGear > current &&
+            scheduledGear != null && upshiftArmed && scheduledGear > current &&
                 brake <= 0.10f && throttle >= 0.75f &&
                 rpmFraction >= upshiftRpmFraction ->
                 current + 1
-            learnedGear != null && downshiftArmed && learnedGear < current &&
+            scheduledGear != null && downshiftArmed && scheduledGear < current &&
                 rpmFraction < 0.92f &&
                 ((brake > 0.10f && rpmFraction < brakingDownshiftRpmFraction) ||
                     (throttle >= 0.55f && rpmFraction < cornerExitDownshiftRpmFraction) ||
                     rpmFraction < coastingDownshiftRpmFraction) ->
                 current - 1
-            learnedGear != null -> current
+            scheduledGear != null -> current
             downshiftArmed && current > 0 && brake > 0.10f &&
                 rpmFraction < brakingDownshiftRpmFraction -> current - 1
             downshiftArmed && current > 0 && brake <= 0.10f &&
