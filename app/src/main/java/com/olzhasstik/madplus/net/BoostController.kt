@@ -6,7 +6,7 @@ import kotlin.math.sqrt
 
 internal class BoostController(
     private val rampDurationMs: Long = 1_500L,
-    private val maximumMultiplier: Float = 2.5f,
+    private val maximumMultiplier: Float = 3f,
     private val minimumSpeed: Float = 3f,
     private val maximumInputSpeed: Float = 103f,
     private val maximumBoostedSpeed: Float = 103f,

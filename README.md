@@ -92,7 +92,7 @@ Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
 The optional boost feature rewrites the local vehicle's outgoing velocity state:
-it ramps exponentially to at most 2.5 times the speed at activation over
+it ramps exponentially to at most 3 times the speed at activation over
 1.5 seconds, with the boosted target capped at 103 m/s (it never reduces native
 speed), and only applies while moving forward with at least 75% throttle and no
 significant braking. Automatic shifts use

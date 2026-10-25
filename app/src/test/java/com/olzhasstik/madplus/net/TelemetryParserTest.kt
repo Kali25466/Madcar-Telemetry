@@ -501,7 +501,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun boostRampsExponentiallyToTwoPointFiveTimesStartingSpeed() {
+    fun boostRampsExponentiallyToThreeTimesStartingSpeed() {
         val controller = BoostController()
         fun applyAt(nowMs: Long): Float = controller.apply(
             velocityX = 80f / 3.6f,
@@ -516,9 +516,9 @@ class TelemetryParserTest {
         )!!.x
 
         assertEquals(80f / 3.6f, applyAt(1_000), 0.01f)
-        assertEquals(kotlin.math.sqrt((80f / 3.6f) * (200f / 3.6f)), applyAt(1_750), 0.01f)
-        assertEquals(200f / 3.6f, applyAt(2_500), 0.01f)
-        assertEquals(200f / 3.6f, applyAt(4_000), 0.01f)
+        assertEquals(kotlin.math.sqrt((80f / 3.6f) * (240f / 3.6f)), applyAt(1_750), 0.01f)
+        assertEquals(240f / 3.6f, applyAt(2_500), 0.01f)
+        assertEquals(240f / 3.6f, applyAt(4_000), 0.01f)
     }
 
     @Test
@@ -563,7 +563,7 @@ class TelemetryParserTest {
         assertTrue(
             TelemetryParser.applyBoost(boostedPacket, 0, boostedPacket.size, controller, true, 2_500),
         )
-        assertEquals(12.5f, readFloat(boostedPacket, 39 + 64), 0.01f)
+        assertEquals(15f, readFloat(boostedPacket, 39 + 64), 0.01f)
         assertEquals(0f, readFloat(boostedPacket, 39 + 68))
         assertEquals(0f, readFloat(boostedPacket, 39 + 72))
         assertEquals(4, readInt(boostedPacket, 39 + 112))
