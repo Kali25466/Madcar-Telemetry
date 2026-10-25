@@ -49,7 +49,7 @@ object TelemetryParser {
     private const val VELOCITY_X = 64
     private const val VELOCITY_Y = 68
     private const val VELOCITY_Z = 72
-    private const val TEST_SPEED_MPS = 150f / 3.6f
+    private const val TEST_SPEED_MPS = 50f / 3.6f
     private const val TEST_SPEED_THROTTLE = 0.999f
     private const val MIN_DIRECTION_MAGNITUDE = 0.001f
     private const val ANGULAR_VELOCITY_X = 76

@@ -108,7 +108,7 @@ exact power-band tuning requires the game's configured vehicle data. Shifts
 remain adjacent and are sent by rewriting the outgoing gear field; this is not
 the game's internal gear-shift procedure. Temporary hook diagnostic: while
 Boost is enabled, full forward throttle forces the outgoing velocity magnitude
-to 150 km/h while preserving direction. This packet-only override does not
+to 50 km/h while preserving direction. This packet-only override does not
 change the real vehicle speed and should be removed after hook verification.
 Boost is intended for solo hot-lapping, not shared races.
 The telemetry recorder can be started from Settings under Gameplay. It writes

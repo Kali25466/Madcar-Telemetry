@@ -204,7 +204,7 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun boostTestSpeedSetsOutboundSpeedTo150KmhAtFullThrottle() {
+    fun boostTestSpeedSetsOutboundSpeedTo50KmhAtFullThrottle() {
         val payload = packet().apply {
             putFloat(this, 39 + 64, 3f)
             putFloat(this, 39 + 68, 4f)
@@ -227,7 +227,7 @@ class TelemetryParserTest {
         val velocityX = readFloat(payload, 39 + 64)
         val velocityY = readFloat(payload, 39 + 68)
         val velocityZ = readFloat(payload, 39 + 72)
-        assertEquals(150f, kotlin.math.sqrt(
+        assertEquals(50f, kotlin.math.sqrt(
             velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ,
         ) * 3.6f, 0.001f)
         assertEquals(0.6f, velocityX / velocityY, 0.001f)
