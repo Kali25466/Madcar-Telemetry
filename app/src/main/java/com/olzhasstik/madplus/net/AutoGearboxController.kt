@@ -16,6 +16,7 @@ class AutoGearboxController(
     private val upshiftRearmRpmFraction: Float = 0.76f,
     private val downshiftRearmRpmFraction: Float = 0.82f,
     private val cornerExitWindowMs: Long = 1_200L,
+    private val minimumPostUpshiftRpmFraction: Float = 0.68f,
 ) {
     private var controlledGear: Int? = null
     private var maximumGear = maximumSupportedGear
@@ -28,7 +29,13 @@ class AutoGearboxController(
     private var activeGearLimit = maximumSupportedGear
     private var initialized = false
     private var cornering = false
-    private var cornerExitReadySinceMs: Long? = null
+    private var cornerExitPendingUntilMs: Long? = null
+    private val ratioGearSlots = maximumSupportedGear.coerceIn(1, 6) + 1
+    private val rpmPerSpeedByGear = FloatArray(ratioGearSlots)
+    private val ratioSamplesByGear = IntArray(ratioGearSlots)
+    private val ratioSeedSamples =
+        Array(ratioGearSlots) { FloatArray(INITIAL_RATIO_SAMPLES) }
+    private var ratioProfileKey: String? = null
 
     @Synchronized
     fun reset() {
@@ -42,7 +49,7 @@ class AutoGearboxController(
         activeGearLimit = maximumSupportedGear
         initialized = false
         cornering = false
-        cornerExitReadySinceMs = null
+        cornerExitPendingUntilMs = null
     }
 
     @Synchronized
@@ -59,6 +66,8 @@ class AutoGearboxController(
         nowMs: Long,
         profileKey: String? = null,
         maximumGearLimit: Int? = null,
+        speedMps: Float? = null,
+        ratioLearningKey: String? = profileKey,
     ): Int? {
         val gearLimit = maximumGearLimit ?: maximumSupportedGear
         if (maximumSupportedGear !in 1..6 || gearLimit !in 1..maximumSupportedGear ||
@@ -68,9 +77,16 @@ class AutoGearboxController(
             !brake.isFinite() || brake !in 0f..1f ||
             !clutch.isFinite() || clutch !in 0f..1f ||
             !steering.isFinite() || steering !in -1f..1f ||
-            redlineRpm <= 0f
+            redlineRpm <= 0f ||
+            (speedMps != null && (!speedMps.isFinite() || speedMps !in 0f..150f))
         ) return null
 
+        if (ratioProfileKey != ratioLearningKey || gearLimit != activeGearLimit) {
+            rpmPerSpeedByGear.fill(0f)
+            ratioSamplesByGear.fill(0)
+            ratioSeedSamples.forEach { it.fill(0f) }
+            ratioProfileKey = ratioLearningKey
+        }
         if (!initialized || profileKey != activeProfileKey || gearLimit != activeGearLimit) {
             reset(gear, gearLimit)
             activeProfileKey = profileKey
@@ -83,7 +99,12 @@ class AutoGearboxController(
             return null
         }
 
-        val cornerExitShiftRequested = updateCornerExit(steering, throttle, nowMs)
+        val cornerExitShiftRequested = updateCornerExit(
+            steering = steering,
+            throttle = throttle,
+            brake = brake,
+            nowMs = nowMs,
+        )
         val pending = pendingGear
         if (pending != null) {
             if (gear == pending) {
@@ -106,32 +127,54 @@ class AutoGearboxController(
 
         val current = controlledGear ?: gear.also { controlledGear = it }
         if (changingGear || clutch >= 0.5f) return current
+        if (ratioLearningKey != null) {
+            observeGearRatio(
+                gear = gear,
+                rpm = rpm,
+                throttle = throttle,
+                brake = brake,
+                clutch = clutch,
+                steering = steering,
+                changingGear = changingGear,
+                speedMps = speedMps,
+            )
+        }
         val rpmFraction = rpm / redlineRpm
         updateShiftArms(rpmFraction)
         val next = when {
             brake > BRAKE_INPUT_THRESHOLD && downshiftArmed && current > 0 &&
-                rpmFraction <= brakingDownshiftRpmFraction ->
+                rpmFraction <= brakingDownshiftRpmFraction &&
+                canDownshift(current, rpm, minimumRpmFraction = 0f) ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && cornerExitShiftRequested &&
                 downshiftArmed && current > 0 &&
-                rpmFraction <= cornerExitDownshiftRpmFraction ->
+                canDownshift(
+                    current,
+                    rpm,
+                    minimumRpmFraction = cornerExitDownshiftRpmFraction,
+                    fallbackRpmFraction = cornerExitDownshiftRpmFraction,
+                ) ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && throttle >= FULL_THROTTLE_THRESHOLD &&
                 downshiftArmed && current > 0 &&
                 kotlin.math.abs(steering) < CORNERING_STEERING_THRESHOLD &&
-                rpmFraction <= accelerationDownshiftRpmFraction ->
+                rpmFraction <= accelerationDownshiftRpmFraction &&
+                canDownshift(current, rpm, minimumRpmFraction = 0f) ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && throttle < COASTING_THROTTLE_THRESHOLD &&
                 downshiftArmed && current > 0 &&
-                rpmFraction <= coastingDownshiftRpmFraction ->
+                rpmFraction <= coastingDownshiftRpmFraction &&
+                canDownshift(current, rpm, minimumRpmFraction = 0f) ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
                 upshiftArmed && throttle >= FULL_THROTTLE_THRESHOLD &&
-                rpmFraction >= fullThrottleUpshiftRpmFraction ->
+                rpmFraction >= fullThrottleUpshiftRpmFraction &&
+                canUpshift(current, rpm) ->
                 current + 1
             brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
                 upshiftArmed && throttle >= PARTIAL_THROTTLE_THRESHOLD &&
-                rpmFraction >= partialThrottleUpshiftRpmFraction ->
+                rpmFraction >= partialThrottleUpshiftRpmFraction &&
+                canUpshift(current, rpm) ->
                 current + 1
             brake <= BRAKE_INPUT_THRESHOLD && current < maximumGear &&
                 upshiftArmed && rpmFraction >= rpmLimitUpshiftFraction ->
@@ -149,6 +192,7 @@ class AutoGearboxController(
             pendingSinceMs = nowMs
             controlledGear = next
             if (next > current) upshiftArmed = false else downshiftArmed = false
+            if (next < current) cornerExitPendingUntilMs = null
             return next
         }
         return current
@@ -159,28 +203,103 @@ class AutoGearboxController(
         if (rpmFraction >= downshiftRearmRpmFraction) downshiftArmed = true
     }
 
-    private fun updateCornerExit(steering: Float, throttle: Float, nowMs: Long): Boolean {
+    private fun updateCornerExit(
+        steering: Float,
+        throttle: Float,
+        brake: Float,
+        nowMs: Long,
+    ): Boolean {
         val steeringMagnitude = kotlin.math.abs(steering)
         if (steeringMagnitude >= CORNERING_STEERING_THRESHOLD) {
             cornering = true
-            cornerExitReadySinceMs = null
+            cornerExitPendingUntilMs = null
             return false
         }
-        if (!cornering || steeringMagnitude > CORNER_EXIT_STEERING_RELEASE_THRESHOLD) return false
-
-        val readySince = cornerExitReadySinceMs ?: nowMs.also {
-            cornerExitReadySinceMs = it
-        }
-        if (nowMs - readySince > cornerExitWindowMs) {
+        if (cornering && steeringMagnitude <= CORNER_EXIT_STEERING_RELEASE_THRESHOLD) {
             cornering = false
-            cornerExitReadySinceMs = null
+            cornerExitPendingUntilMs = nowMs + cornerExitWindowMs
+        }
+        val pendingUntil = cornerExitPendingUntilMs ?: return false
+        if (nowMs > pendingUntil) {
+            cornerExitPendingUntilMs = null
             return false
         }
-        if (throttle < CORNER_EXIT_THROTTLE_THRESHOLD) return false
+        return throttle >= CORNER_EXIT_THROTTLE_THRESHOLD && brake <= BRAKE_INPUT_THRESHOLD
+    }
 
-        cornering = false
-        cornerExitReadySinceMs = null
-        return true
+    private fun observeGearRatio(
+        gear: Int,
+        rpm: Float,
+        throttle: Float,
+        brake: Float,
+        clutch: Float,
+        steering: Float,
+        changingGear: Boolean,
+        speedMps: Float?,
+    ) {
+        val speed = speedMps ?: return
+        if (gear !in 1..maximumGear || speed < MIN_RATIO_SAMPLE_SPEED_MPS ||
+            rpm !in MIN_RATIO_SAMPLE_RPM..redlineRpm * MAX_RATIO_SAMPLE_RPM_FRACTION ||
+            throttle !in MIN_RATIO_SAMPLE_THROTTLE..MAX_RATIO_SAMPLE_THROTTLE ||
+            brake > BRAKE_INPUT_THRESHOLD || clutch > MAX_RATIO_SAMPLE_CLUTCH ||
+            kotlin.math.abs(steering) > MAX_RATIO_SAMPLE_STEERING || changingGear
+        ) return
+
+        val ratio = rpm / speed
+        if (!ratio.isFinite() || ratio <= 0f) return
+        val samples = ratioSamplesByGear[gear]
+        if (samples < INITIAL_RATIO_SAMPLES) {
+            ratioSeedSamples[gear][samples] = ratio
+            val updatedSamples = samples + 1
+            ratioSamplesByGear[gear] = updatedSamples
+            if (updatedSamples == INITIAL_RATIO_SAMPLES) {
+                val first = ratioSeedSamples[gear][0]
+                val second = ratioSeedSamples[gear][1]
+                val third = ratioSeedSamples[gear][2]
+                rpmPerSpeedByGear[gear] =
+                    first + second + third - minOf(first, second, third) - maxOf(first, second, third)
+            }
+            return
+        }
+
+        val previous = rpmPerSpeedByGear[gear]
+        if (ratio !in previous * MIN_RATIO_SAMPLE_RATIO_SCALE..
+            previous * MAX_RATIO_SAMPLE_RATIO_SCALE
+        ) return
+
+        rpmPerSpeedByGear[gear] = previous + (ratio - previous) * RATIO_ESTIMATE_ALPHA
+        ratioSamplesByGear[gear] = (samples + 1).coerceAtMost(MAX_RATIO_SAMPLES)
+    }
+
+    private fun projectedRpm(currentGear: Int, targetGear: Int, rpm: Float): Float? {
+        if (currentGear !in 1..maximumGear || targetGear !in 1..maximumGear ||
+            ratioSamplesByGear[currentGear] < MIN_CONFIDENT_RATIO_SAMPLES ||
+            ratioSamplesByGear[targetGear] < MIN_CONFIDENT_RATIO_SAMPLES
+        ) return null
+        val currentRatio = rpmPerSpeedByGear[currentGear]
+        val targetRatio = rpmPerSpeedByGear[targetGear]
+        if (!currentRatio.isFinite() || !targetRatio.isFinite() ||
+            currentRatio <= 0f || targetRatio <= 0f
+        ) return null
+        return (rpm * targetRatio / currentRatio).takeIf { it.isFinite() && it >= 0f }
+    }
+
+    private fun canUpshift(currentGear: Int, rpm: Float): Boolean {
+        val postShiftRpm = projectedRpm(currentGear, currentGear + 1, rpm) ?: return true
+        return postShiftRpm / redlineRpm >= minimumPostUpshiftRpmFraction
+    }
+
+    private fun canDownshift(
+        currentGear: Int,
+        rpm: Float,
+        minimumRpmFraction: Float,
+        fallbackRpmFraction: Float = 1f,
+    ): Boolean {
+        val targetRpm = projectedRpm(currentGear, currentGear - 1, rpm)
+            ?: return rpm / redlineRpm <= fallbackRpmFraction
+        val targetFraction = targetRpm / redlineRpm
+        return targetFraction <= MAX_SAFE_DOWNSHIFT_RPM_FRACTION &&
+            targetFraction >= minimumRpmFraction
     }
 
     private fun reset(gear: Int, gearLimit: Int) {
@@ -192,7 +311,7 @@ class AutoGearboxController(
         upshiftArmed = true
         downshiftArmed = true
         cornering = false
-        cornerExitReadySinceMs = null
+        cornerExitPendingUntilMs = null
     }
 
     companion object {
@@ -203,6 +322,20 @@ class AutoGearboxController(
         private const val CORNERING_STEERING_THRESHOLD = 0.30f
         private const val CORNER_EXIT_STEERING_RELEASE_THRESHOLD = 0.18f
         private const val COASTING_THROTTLE_THRESHOLD = 0.15f
+        private const val MIN_RATIO_SAMPLE_SPEED_MPS = 8f
+        private const val MIN_RATIO_SAMPLE_RPM = 1_500f
+        private const val MAX_RATIO_SAMPLE_RPM_FRACTION = 1.05f
+        private const val MIN_RATIO_SAMPLE_THROTTLE = 0.20f
+        private const val MAX_RATIO_SAMPLE_THROTTLE = 0.85f
+        private const val MAX_RATIO_SAMPLE_CLUTCH = 0.15f
+        private const val MAX_RATIO_SAMPLE_STEERING = 0.25f
+        private const val MIN_RATIO_SAMPLE_RATIO_SCALE = 0.70f
+        private const val MAX_RATIO_SAMPLE_RATIO_SCALE = 1.30f
+        private const val INITIAL_RATIO_SAMPLES = 3
+        private const val MIN_CONFIDENT_RATIO_SAMPLES = INITIAL_RATIO_SAMPLES
+        private const val MAX_RATIO_SAMPLES = 32
+        private const val RATIO_ESTIMATE_ALPHA = 0.15f
+        private const val MAX_SAFE_DOWNSHIFT_RPM_FRACTION = 0.97f
 
         fun boostMode(): AutoGearboxController = AutoGearboxController(
             fullThrottleUpshiftRpmFraction = 0.94f,

@@ -1286,6 +1286,7 @@ class MadPlusVpnService : VpnService() {
                     SystemClock.elapsedRealtime(),
                     profileKey = profileKey,
                     maximumGearLimit = maximumGearLimit,
+                    ratioLearningKey = carId?.let { "car-$it" },
                 )
             } else {
                 boostGearbox.reset()

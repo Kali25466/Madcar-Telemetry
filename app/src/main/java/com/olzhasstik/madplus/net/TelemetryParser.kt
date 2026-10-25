@@ -1,6 +1,7 @@
 package com.olzhasstik.madplus.net
 
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 object TelemetryParser {
     private val NOOP_TELEMETRY: (Telemetry) -> Unit = {}
@@ -91,6 +92,7 @@ object TelemetryParser {
         nowMs: Long,
         profileKey: String? = null,
         maximumGearLimit: Int? = null,
+        ratioLearningKey: String? = profileKey,
     ): Boolean {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE ||
             payloadOffset > payload.size || payloadLength > payload.size - payloadOffset
@@ -138,6 +140,17 @@ object TelemetryParser {
             val direction = readUInt32LE(payload, stateStart + DIRECTION, stateEnd) ?: return@repeat
             val throttle = readFloatLE(payload, stateStart + THROTTLE, stateEnd) ?: return@repeat
             val steering = readFloatLE(payload, stateStart + STEERING, stateEnd) ?: return@repeat
+            val velocityX = readFloatLE(payload, stateStart + VELOCITY_X, stateEnd) ?: Float.NaN
+            val velocityY = readFloatLE(payload, stateStart + VELOCITY_Y, stateEnd) ?: Float.NaN
+            val velocityZ = readFloatLE(payload, stateStart + VELOCITY_Z, stateEnd) ?: Float.NaN
+            val speedMps = if (velocityX.isFinite() && velocityY.isFinite() &&
+                velocityZ.isFinite()
+            ) {
+                sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ)
+                    .takeIf { it.isFinite() }
+            } else {
+                null
+            }
             val changingGear = payload[stateStart + CHANGING_GEAR].toInt() != 0
             val engineRunning = payload[stateStart + ENGINE_RUNNING].toInt() != 0
             if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
@@ -160,6 +173,8 @@ object TelemetryParser {
                 nowMs = nowMs,
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
+                speedMps = speedMps,
+                ratioLearningKey = ratioLearningKey,
             ) ?: return@repeat
             if (targetGear != gear) {
                 writeUInt32LE(payload, stateStart + GEAR, targetGear)

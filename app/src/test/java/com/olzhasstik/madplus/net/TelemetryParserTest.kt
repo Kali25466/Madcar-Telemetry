@@ -559,6 +559,99 @@ class TelemetryParserTest {
     }
 
     @Test
+    fun boostGearboxKeepsCornerExitShiftPendingDuringCooldown() {
+        val controller = AutoGearboxController.boostMode()
+
+        fun update(
+            gear: Int,
+            rpm: Float,
+            steering: Float,
+            nowMs: Long,
+        ) = controller.nextGear(
+            gear = gear,
+            rpm = rpm,
+            throttle = 1f,
+            brake = 0f,
+            clutch = 0f,
+            steering = steering,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(5, update(4, 7_100f, 0f, 1_000))
+        assertEquals(5, update(5, 6_500f, 0f, 1_010))
+        assertEquals(5, update(5, 5_000f, 0.5f, 1_100))
+        assertEquals(5, update(5, 5_000f, 0.1f, 1_200))
+        assertEquals(4, update(5, 5_000f, 0.1f, 1_300))
+    }
+
+    @Test
+    fun boostGearboxRejectsShiftsThatLearnedRatiosPredictWillBogOrOverrev() {
+        val controller = AutoGearboxController.boostMode()
+
+        fun observe(gear: Int, rpm: Float, speedMps: Float, nowMs: Long) {
+            controller.nextGear(
+                gear = gear,
+                rpm = rpm,
+                throttle = 0.5f,
+                brake = 0f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = nowMs,
+                profileKey = "test-car",
+                speedMps = speedMps,
+            )
+        }
+
+        observe(2, rpm = 6_000f, speedMps = 30f, nowMs = 0)
+        repeat(3) { observe(2, rpm = 3_000f, speedMps = 30f, nowMs = (it + 1) * 100L) }
+        controller.reset()
+        repeat(4) { observe(3, rpm = 3_000f, speedMps = 60f, nowMs = 500L + it * 100L) }
+
+        controller.reset()
+        assertEquals(
+            2,
+            controller.nextGear(
+                gear = 2,
+                rpm = 7_100f,
+                throttle = 1f,
+                brake = 0f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = 1_000,
+                profileKey = "test-car",
+                speedMps = 71f,
+            ),
+        )
+        controller.reset()
+        assertEquals(
+            3,
+            controller.nextGear(
+                gear = 3,
+                rpm = 4_000f,
+                throttle = 0f,
+                brake = 0.5f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = 1_100,
+                profileKey = "test-car",
+                speedMps = 80f,
+            ),
+        )
+    }
+
+    @Test
     fun telemetryJsonIncludesBoostGearState() {
         val json = TelemetryParser.Telemetry(
             t = 1_000L,

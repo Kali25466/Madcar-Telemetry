@@ -96,9 +96,14 @@ it does not rewrite velocity. While Boost is active, a steering-release at a
 corner exit can request a one-gear downshift to raise RPM, and full-throttle
 upshifts wait until roughly 94% of the controller's 7,509-RPM reference
 redline. These are generic heuristics, not measured per-car peak-power targets;
-exact power-band tuning requires the game's configured vehicle data. Gear changes
-remain adjacent and use the packet acknowledgement/cooldown logic. Boost is
-intended for solo hot-lapping, not shared races.
+exact power-band tuning requires the game's configured vehicle data. While
+Boost is active, the controller learns each gear's RPM-to-speed ratio from
+stable telemetry and uses confident adjacent-gear estimates to avoid shifts
+predicted to bog the engine or exceed its reference redline. Until enough
+samples are available, it uses the conservative RPM thresholds. A corner-exit
+downshift request remains available through the shift cooldown window. Gear
+changes remain adjacent and use the packet acknowledgement/cooldown logic.
+Boost is intended for solo hot-lapping, not shared races.
 The telemetry recorder can be started from Settings under Gameplay. It writes
 JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
 gear rewrite occurred, and the original gear to the selected telemetry folder.
