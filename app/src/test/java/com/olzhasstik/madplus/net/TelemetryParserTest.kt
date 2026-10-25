@@ -514,7 +514,7 @@ class TelemetryParserTest {
 
         assertEquals(2, controller.nextGear(
             gear = 2,
-            rpm = 6_980f,
+            rpm = 7_508f,
             throttle = 1f,
             brake = 0f,
             clutch = 0f,
@@ -526,7 +526,7 @@ class TelemetryParserTest {
         ))
         assertEquals(3, controller.nextGear(
             gear = 2,
-            rpm = 7_100f,
+            rpm = 7_509f,
             throttle = 1f,
             brake = 0f,
             clutch = 0f,
@@ -536,6 +536,59 @@ class TelemetryParserTest {
             changingGear = false,
             nowMs = 1_100,
         ))
+    }
+
+    @Test
+    fun boostGearboxUpshiftsAtReferenceRedlineEvenIfLearnedRatioPredictsBogging() {
+        val controller = AutoGearboxController.boostMode()
+        repeat(3) { sample ->
+            controller.nextGear(
+                gear = 2,
+                rpm = 6_000f,
+                throttle = 0.5f,
+                brake = 0f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = sample * 100L,
+                profileKey = "car",
+                speedMps = 30f,
+            )
+            controller.nextGear(
+                gear = 3,
+                rpm = 2_000f,
+                throttle = 0.5f,
+                brake = 0f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = 500L + sample * 100L,
+                profileKey = "car",
+                speedMps = 30f,
+            )
+        }
+
+        assertEquals(
+            3,
+            controller.nextGear(
+                gear = 2,
+                rpm = 7_509f,
+                throttle = 1f,
+                brake = 0f,
+                clutch = 0f,
+                steering = 0f,
+                direction = 1,
+                engineRunning = true,
+                changingGear = false,
+                nowMs = 1_000,
+                profileKey = "car",
+                speedMps = 37.545f,
+            ),
+        )
     }
 
     @Test

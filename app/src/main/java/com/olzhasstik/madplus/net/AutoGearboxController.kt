@@ -338,15 +338,16 @@ class AutoGearboxController(
         private const val MAX_SAFE_DOWNSHIFT_RPM_FRACTION = 0.97f
 
         fun boostMode(): AutoGearboxController = AutoGearboxController(
-            fullThrottleUpshiftRpmFraction = 0.94f,
+            fullThrottleUpshiftRpmFraction = 1f,
             partialThrottleUpshiftRpmFraction = 0.90f,
-            rpmLimitUpshiftFraction = 0.97f,
+            rpmLimitUpshiftFraction = 1f,
             brakingDownshiftRpmFraction = 0.74f,
             cornerExitDownshiftRpmFraction = 0.70f,
             accelerationDownshiftRpmFraction = 0.76f,
             coastingDownshiftRpmFraction = 0.60f,
             upshiftRearmRpmFraction = 0.84f,
             downshiftRearmRpmFraction = 0.88f,
+            minimumPostUpshiftRpmFraction = 0f,
         )
     }
 }

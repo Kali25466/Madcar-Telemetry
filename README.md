@@ -94,8 +94,9 @@ package so unrelated device traffic is not routed through the service.
 The optional boost button switches to an aggressive automatic gear schedule;
 it does not rewrite velocity. While Boost is active, a steering-release at a
 corner exit can request a one-gear downshift to raise RPM, and full-throttle
-upshifts wait until roughly 94% of the controller's 7,509-RPM reference
-redline. These are generic heuristics, not measured per-car peak-power targets;
+upshifts wait until the controller's 7,509-RPM reference redline. Partial
+throttle upshifts still use a lower RPM threshold. These are generic heuristics,
+not measured per-car peak-power targets;
 exact power-band tuning requires the game's configured vehicle data. While
 Boost is active, the controller learns each gear's RPM-to-speed ratio from
 stable telemetry and uses confident adjacent-gear estimates to avoid shifts
