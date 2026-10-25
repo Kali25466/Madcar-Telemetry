@@ -92,12 +92,12 @@ Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
 The optional boost button switches to an aggressive automatic gear schedule;
-it does not rewrite velocity. Enabling Boost requests one guarded downshift;
+Enabling Boost requests one guarded downshift;
 at full throttle, Boost holds the gear until the 7,509-RPM reference redline.
 After Boost is disabled, that sequence finishes with one full-throttle redline
 upshift when possible, then returns to the game's control. Independently, an
-always-on 5,000-RPM floor requests one downshift below the threshold and will
-request another downshift until RPM rises to 5,500, preventing repeated
+always-on 5,000-RPM downshift guard requests one downshift below the threshold
+and will not request another until RPM rises to 5,500, preventing repeated
 downshifts while RPM telemetry catches up. The outgoing RPM is never fabricated:
 the gearbox acts on the actual reported value, so a low-RPM gear can still rev
 to the redline and upshift, including from first gear. Stable per-gear RPM-to-speed
@@ -106,8 +106,11 @@ clear the floor; without enough samples, a conservative current-RPM guard is
 used. These are generic heuristics, not measured per-car peak-power targets;
 exact power-band tuning requires the game's configured vehicle data. Shifts
 remain adjacent and are sent by rewriting the outgoing gear field; this is not
-the game's internal gear-shift procedure. Boost is intended for solo
-hot-lapping, not shared races.
+the game's internal gear-shift procedure. Temporary hook diagnostic: while
+Boost is enabled, full forward throttle forces the outgoing velocity magnitude
+to 150 km/h while preserving direction. This packet-only override does not
+change the real vehicle speed and should be removed after hook verification.
+Boost is intended for solo hot-lapping, not shared races.
 The telemetry recorder can be started from Settings under Gameplay. It writes
 JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
 gear rewrite occurred, and the original gear to the selected telemetry folder.
