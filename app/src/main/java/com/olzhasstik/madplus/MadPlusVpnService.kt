@@ -40,7 +40,6 @@ import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
 import com.olzhasstik.madplus.net.AutoGearboxController
-import com.olzhasstik.madplus.net.BoostController
 import com.olzhasstik.madplus.net.GearboxCapabilityStore
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
@@ -90,7 +89,6 @@ class MadPlusVpnService : VpnService() {
 
     companion object {
         private const val TAG = "MadPlusVpn"
-        private const val AUTO_GEARBOX_HOOK_ENABLED = false
         private const val PREF_CHAMY_DRIVER_ID = "chamy_driver_id"
         const val ACTION_START = "com.olzhasstik.madplus.START"
         const val ACTION_STOP = "com.olzhasstik.madplus.STOP"
@@ -646,8 +644,7 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
-    private val autoGearbox = AutoGearboxController(redlineRpm = 7_509f)
-    private val boostController = BoostController()
+    private val boostGearbox = AutoGearboxController.boostMode()
 
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
@@ -1109,14 +1106,14 @@ class MadPlusVpnService : VpnService() {
                 if (!UdpDatagram.parseInto(packetView, udpView)) continue
                 val udp = udpView
 
-                val unboostedSpeedKmh = if (
+                val originalGear = if (
                     telemetryRecorder != null && TelemetryParser.isMadcarPort(udp.dstPort)
                 ) {
-                    readOutboundSpeedKmh(udp)
+                    readOutboundGear(udp)
                 } else {
                     null
                 }
-                val boostRewriteApplied = relayUdpOut(packetView, udp, output)
+                val boostGearRewriteApplied = relayUdpOut(packetView, udp, output)
                 
                 
                 enqueueUdpObservation(
@@ -1126,9 +1123,9 @@ class MadPlusVpnService : VpnService() {
                     srcPort = udp.srcPort,
                     dstPort = udp.dstPort,
                     localOutbound = true,
-                    boostArmedAtCapture = boostEnabledState && boostActive.get(),
-                    boostRewriteAppliedAtCapture = boostRewriteApplied,
-                    unboostedSpeedKmh = unboostedSpeedKmh,
+                    boostModeActiveAtCapture = boostEnabledState && boostActive.get(),
+                    boostGearRewriteAppliedAtCapture = boostGearRewriteApplied,
+                    originalGear = originalGear,
                 )
                 cleanupIdleUdpSessions(System.nanoTime())
             }
@@ -1171,9 +1168,9 @@ class MadPlusVpnService : VpnService() {
         dstPort: Int,
         localOutbound: Boolean,
         isMadcarFlow: Boolean = false,
-        boostArmedAtCapture: Boolean? = null,
-        boostRewriteAppliedAtCapture: Boolean? = null,
-        unboostedSpeedKmh: Float? = null,
+        boostModeActiveAtCapture: Boolean? = null,
+        boostGearRewriteAppliedAtCapture: Boolean? = null,
+        originalGear: Int? = null,
     ) {
         if (!running || length <= 0) return
         val inspectChat = hazardEnabled() || startLightsEnabled()
@@ -1238,9 +1235,9 @@ class MadPlusVpnService : VpnService() {
                                 }
                             },
                             onTelemetry = ::handlePrimitiveTelemetry,
-                            boostArmed = boostArmedAtCapture,
-                            boostRewriteApplied = boostRewriteAppliedAtCapture,
-                            unboostedSpeedKmh = unboostedSpeedKmh,
+                            boostModeActive = boostModeActiveAtCapture,
+                            boostGearRewriteApplied = boostGearRewriteAppliedAtCapture,
+                            originalGear = originalGear,
                         )
                     }
                 }
@@ -1250,8 +1247,8 @@ class MadPlusVpnService : VpnService() {
         }
     }
 
-    private fun readOutboundSpeedKmh(udp: UdpDatagram.View): Float? {
-        var speedKmh: Float? = null
+    private fun readOutboundGear(udp: UdpDatagram.View): Int? {
+        var gear: Int? = null
         TelemetryParser.forEachTelemetry(
             payload = udp.raw,
             payloadOffset = udp.payloadOffset,
@@ -1261,11 +1258,11 @@ class MadPlusVpnService : VpnService() {
             localOutbound = true,
             onTelemetry = { telemetry ->
                 if (telemetry.isLocalPlayer) {
-                    speedKmh = telemetry.wireSpeed?.times(3.6f)
+                    gear = telemetry.gear
                 }
             },
         )
-        return speedKmh
+        return gear
     }
 
     private fun relayUdpOut(
@@ -1274,31 +1271,25 @@ class MadPlusVpnService : VpnService() {
         output: FileOutputStream,
     ): Boolean {
         val session = getOrCreateUdpSession(packet, udp, output) ?: return false
-        var boostRewriteApplied = false
+        var boostGearRewriteApplied = false
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
             val carId = PhotonPlayerTracker.shared.localCarId
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
             val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
             val profileKey = carId?.let { "car-$it" } ?: carClass?.name
-            if (AUTO_GEARBOX_HOOK_ENABLED) {
-                TelemetryParser.applyAutoGear(
+            if (boostEnabledState && boostActive.get()) {
+                boostGearRewriteApplied = TelemetryParser.applyAutoGear(
                     udp.raw,
                     udp.payloadOffset,
                     udp.payloadLength,
-                    autoGearbox,
+                    boostGearbox,
                     SystemClock.elapsedRealtime(),
                     profileKey = profileKey,
                     maximumGearLimit = maximumGearLimit,
                 )
+            } else {
+                boostGearbox.reset()
             }
-            boostRewriteApplied = TelemetryParser.applyBoost(
-                udp.raw,
-                udp.payloadOffset,
-                udp.payloadLength,
-                boostController,
-                active = boostEnabledState && boostActive.get(),
-                nowMs = SystemClock.elapsedRealtime(),
-            )
         }
         if (isTelemetryCandidate(
                 srcPort = udp.srcPort,
@@ -1326,7 +1317,7 @@ class MadPlusVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "udp gonderim hatasi (${IPv4Packet.addressToString(packet.dstIp)}:${udp.dstPort}): ${e.message}")
         }
-        return boostRewriteApplied
+        return boostGearRewriteApplied
     }
 
     private fun getOrCreateUdpSession(
@@ -1493,9 +1484,9 @@ class MadPlusVpnService : VpnService() {
         isLocalPlayer: Boolean,
         senderTimeMs: Long,
         senderSessionId: Long,
-        boostArmed: Boolean?,
-        boostRewriteApplied: Boolean?,
-        unboostedSpeedKmh: Float?,
+        boostModeActive: Boolean?,
+        boostGearRewriteApplied: Boolean?,
+        originalGear: Int?,
     ) {
         if (!running) return
         val nowMs = SystemClock.elapsedRealtime()
@@ -1540,9 +1531,9 @@ class MadPlusVpnService : VpnService() {
                 isLocalPlayer = isLocalPlayer,
                 senderTimeMs = senderTimeMs.takeIf { isLocalPlayer },
                 senderSessionId = senderSessionId.takeIf { isLocalPlayer },
-                boostArmed = boostArmed.takeIf { isLocalPlayer },
-                boostRewriteApplied = boostRewriteApplied.takeIf { isLocalPlayer },
-                unboostedSpeedKmh = unboostedSpeedKmh.takeIf { isLocalPlayer },
+                boostModeActive = boostModeActive.takeIf { isLocalPlayer },
+                boostGearRewriteApplied = boostGearRewriteApplied.takeIf { isLocalPlayer },
+                originalGear = originalGear.takeIf { isLocalPlayer },
             )
             recorder?.enqueue(telemetry)
             if (isLocalPlayer) chamyRecorder?.enqueue(telemetry)
@@ -2419,7 +2410,7 @@ class MadPlusVpnService : VpnService() {
         try {
             val buttonOverlay = BoostButtonOverlay(applicationContext) { active ->
                 boostActive.set(active)
-                if (!active) boostController.reset()
+                boostGearbox.reset()
             }
             overlay = buttonOverlay
             buttonOverlay.show(editMode)
@@ -2440,7 +2431,7 @@ class MadPlusVpnService : VpnService() {
 
     private fun hideBoostButton() {
         boostActive.set(false)
-        boostController.reset()
+        boostGearbox.reset()
         boostButtonOverlay?.close()
         boostButtonOverlay = null
         boostButtonEditing = false

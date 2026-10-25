@@ -412,7 +412,13 @@ class TelemetryParserTest {
 
     @Test
     fun autoGearBranchesForBrakingCornerExitAndCoasting() {
-        fun chooseGear(rpm: Float, throttle: Float, brake: Float, steering: Float): Int {
+        fun chooseGear(
+            rpm: Float,
+            throttle: Float,
+            brake: Float,
+            steering: Float,
+            controller: AutoGearboxController = AutoGearboxController(),
+        ): Int {
             val payload = packet().apply {
                 putFloat(this, 39 + 96, rpm)
                 putFloat(this, 39 + 88, brake)
@@ -426,14 +432,16 @@ class TelemetryParserTest {
                 payload,
                 payloadOffset = 0,
                 payloadLength = payload.size,
-                controller = AutoGearboxController(),
+                controller = controller,
                 nowMs = 1_000,
             )
             return readInt(payload, 39 + 112)
         }
 
         assertEquals(4, chooseGear(5_000f, 0f, 0.5f, 0f))
-        assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.5f))
+        val cornerController = AutoGearboxController()
+        assertEquals(5, chooseGear(5_300f, 1f, 0f, 0.5f, cornerController))
+        assertEquals(4, chooseGear(5_300f, 1f, 0f, 0.1f, cornerController))
         assertEquals(5, chooseGear(5_300f, 1f, 0f, 0f))
         assertEquals(4, chooseGear(4_000f, 0f, 0f, 0f))
     }
@@ -501,76 +509,57 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun boostRampsExponentiallyToTenTimesStartingSpeed() {
-        val controller = BoostController()
-        fun applyAt(nowMs: Long): Float = controller.apply(
-            velocityX = 80f / 3.6f,
-            velocityY = 0f,
-            velocityZ = 0f,
+    fun boostGearboxHoldsHighRpmBeforeUpshifting() {
+        val controller = AutoGearboxController.boostMode()
+
+        assertEquals(2, controller.nextGear(
+            gear = 2,
+            rpm = 6_980f,
             throttle = 1f,
             brake = 0f,
+            clutch = 0f,
+            steering = 0f,
             direction = 1,
             engineRunning = true,
-            active = true,
+            changingGear = false,
+            nowMs = 1_000,
+        ))
+        assertEquals(3, controller.nextGear(
+            gear = 2,
+            rpm = 7_100f,
+            throttle = 1f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = 1_100,
+        ))
+    }
+
+    @Test
+    fun boostGearboxDownshiftsOnCornerExitForRpmSurge() {
+        val controller = AutoGearboxController.boostMode()
+        fun update(gear: Int, steering: Float, nowMs: Long) = controller.nextGear(
+            gear = gear,
+            rpm = 5_000f,
+            throttle = 1f,
+            brake = 0f,
+            clutch = 0f,
+            steering = steering,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
             nowMs = nowMs,
-        )!!.x
-
-        assertEquals(80f / 3.6f, applyAt(1_000), 0.01f)
-        assertEquals(kotlin.math.sqrt((80f / 3.6f) * (800f / 3.6f)), applyAt(1_750), 0.01f)
-        assertEquals(800f / 3.6f, applyAt(2_500), 0.01f)
-        assertEquals(800f / 3.6f, applyAt(4_000), 0.01f)
-    }
-
-    @Test
-    fun boostRequiresThrottleAndStopsOnBrakeOrRelease() {
-        val controller = BoostController()
-        fun apply(active: Boolean, throttle: Float, brake: Float, nowMs: Long) =
-            controller.apply(
-                velocityX = 20f,
-                velocityY = 0f,
-                velocityZ = 0f,
-                throttle = throttle,
-                brake = brake,
-                direction = 1,
-                engineRunning = true,
-                active = active,
-                nowMs = nowMs,
-            )
-
-        assertNull(apply(active = true, throttle = 0.5f, brake = 0f, nowMs = 0))
-        assertEquals(20f, apply(active = true, throttle = 1f, brake = 0f, nowMs = 100)!!.x)
-        assertNull(apply(active = true, throttle = 1f, brake = 0.2f, nowMs = 200))
-        assertNull(apply(active = false, throttle = 1f, brake = 0f, nowMs = 300))
-    }
-
-    @Test
-    fun boostRewritesOnlyOutgoingVehicleVelocity() {
-        val controller = BoostController()
-        fun boostPacket(): ByteArray = packet().apply {
-            putFloat(this, 39 + 64, 5f)
-            putFloat(this, 39 + 68, 0f)
-            putFloat(this, 39 + 72, 0f)
-            putFloat(this, 39 + 88, 0f)
-            putInt(this, 39 + 100, 1)
-            putFloat(this, 39 + 108, 1f)
-        }
-
-        val firstPacket = boostPacket()
-        assertFalse(
-            TelemetryParser.applyBoost(firstPacket, 0, firstPacket.size, controller, true, 1_000),
         )
-        val boostedPacket = boostPacket()
-        assertTrue(
-            TelemetryParser.applyBoost(boostedPacket, 0, boostedPacket.size, controller, true, 2_500),
-        )
-        assertEquals(50f, readFloat(boostedPacket, 39 + 64), 0.01f)
-        assertEquals(0f, readFloat(boostedPacket, 39 + 68))
-        assertEquals(0f, readFloat(boostedPacket, 39 + 72))
-        assertEquals(4, readInt(boostedPacket, 39 + 112))
+
+        assertEquals(4, update(4, steering = 0.5f, nowMs = 1_000))
+        assertEquals(3, update(4, steering = 0.1f, nowMs = 1_100))
     }
 
     @Test
-    fun telemetryJsonIncludesBoostStateAndReadableSpeed() {
+    fun telemetryJsonIncludesBoostGearState() {
         val json = TelemetryParser.Telemetry(
             t = 1_000L,
             playerId = 1,
@@ -585,15 +574,15 @@ class TelemetryParserTest {
             velocityY = 0f,
             velocityZ = 0f,
             isLocalPlayer = true,
-            boostArmed = true,
-            boostRewriteApplied = true,
-            unboostedSpeedKmh = 65f,
+            boostModeActive = true,
+            boostGearRewriteApplied = true,
+            originalGear = 3,
         ).toJson()
 
         assertTrue(json.contains("\"wireSpeedKmh\":72.0"))
-        assertTrue(json.contains("\"boostArmed\":true"))
-        assertTrue(json.contains("\"boostRewriteApplied\":true"))
-        assertTrue(json.contains("\"unboostedSpeedKmh\":65.0"))
+        assertTrue(json.contains("\"boostModeActive\":true"))
+        assertTrue(json.contains("\"boostGearRewriteApplied\":true"))
+        assertTrue(json.contains("\"originalGear\":3"))
     }
 
     private fun packet(

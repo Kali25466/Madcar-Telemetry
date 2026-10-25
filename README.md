@@ -91,21 +91,17 @@ formats.
 Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
-The optional boost feature rewrites the local vehicle's outgoing velocity state:
-it ramps exponentially to 10 times the speed at activation over 1.5 seconds
-(it never reduces native speed), and only applies while moving forward with at
-least 75% throttle and no significant braking. The automatic gearbox hook is
-temporarily disabled so the game handles gearing normally. When enabled, its
-automatic shifts use
-redline-relative thresholds (86% up at full throttle, 82% at partial throttle,
-and 92% as an RPM-limit fallback; downshifts begin at 68% under braking.
-Upshifts wait 350 ms and downshifts 250 ms after shift acknowledgment. Boost is
+The optional boost button switches to an aggressive automatic gear schedule;
+it does not rewrite velocity. While Boost is active, a steering-release at a
+corner exit can request a one-gear downshift to raise RPM, and full-throttle
+upshifts wait until roughly 94% of the controller's 7,509-RPM reference
+redline. These are generic heuristics, not measured per-car peak-power targets;
+exact power-band tuning requires the game's configured vehicle data. Gear changes
+remain adjacent and use the packet acknowledgement/cooldown logic. Boost is
 intended for solo hot-lapping, not shared races.
-The Developer Settings telemetry recorder can also be started from Settings
-under Gameplay as a boost-test log. It writes JSONL samples with velocity,
-throttle, brake, gear, RPM, and the boost armed state to the selected telemetry
-folder; outbound samples are captured after the boost packet rewrite and include
-the pre-boost speed and whether that packet's velocity was changed.
+The telemetry recorder can be started from Settings under Gameplay. It writes
+JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
+gear rewrite occurred, and the original gear to the selected telemetry folder.
 
 Do not commit credentials, captured user traffic, generated APKs, build
 directories, or private deployment configuration.

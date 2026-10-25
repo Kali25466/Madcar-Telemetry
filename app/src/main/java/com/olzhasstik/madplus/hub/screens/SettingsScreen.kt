@@ -167,7 +167,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        "Show a tap-to-toggle boost control during a session. Drag the button to reposition it.",
+                        "Show a tap-to-toggle boost control. While active, it uses aggressive short gearing and a corner-exit downshift; the RPM target is a generic heuristic, not car-specific.",
                         color = HubTextTertiary,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -195,7 +195,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        "Capture JSONL telemetry with pre-boost and outgoing speed, throttle, brake, gear, RPM, and boost status. Start before driving; stop to save. Choose a telemetry folder below for easy access.",
+                        "Capture JSONL telemetry with speed, throttle, brake, gear, RPM, boost mode, and whether a gear rewrite occurred. Start before driving; stop to save.",
                         color = HubTextTertiary,
                         style = MaterialTheme.typography.labelSmall,
                     )

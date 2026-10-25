@@ -15,6 +15,7 @@ class AutoGearboxController(
     private val coastingDownshiftRpmFraction: Float = 0.54f,
     private val upshiftRearmRpmFraction: Float = 0.76f,
     private val downshiftRearmRpmFraction: Float = 0.82f,
+    private val cornerExitWindowMs: Long = 1_200L,
 ) {
     private var controlledGear: Int? = null
     private var maximumGear = maximumSupportedGear
@@ -26,7 +27,25 @@ class AutoGearboxController(
     private var activeProfileKey: String? = null
     private var activeGearLimit = maximumSupportedGear
     private var initialized = false
+    private var cornering = false
+    private var cornerExitReadySinceMs: Long? = null
 
+    @Synchronized
+    fun reset() {
+        controlledGear = null
+        pendingGear = null
+        pendingSinceMs = 0L
+        lastShiftMs = Long.MIN_VALUE
+        upshiftArmed = true
+        downshiftArmed = true
+        activeProfileKey = null
+        activeGearLimit = maximumSupportedGear
+        initialized = false
+        cornering = false
+        cornerExitReadySinceMs = null
+    }
+
+    @Synchronized
     fun nextGear(
         gear: Int,
         rpm: Float,
@@ -64,6 +83,7 @@ class AutoGearboxController(
             return null
         }
 
+        val cornerExitShiftRequested = updateCornerExit(steering, throttle, nowMs)
         val pending = pendingGear
         if (pending != null) {
             if (gear == pending) {
@@ -92,13 +112,13 @@ class AutoGearboxController(
             brake > BRAKE_INPUT_THRESHOLD && downshiftArmed && current > 0 &&
                 rpmFraction <= brakingDownshiftRpmFraction ->
                 current - 1
-            brake <= BRAKE_INPUT_THRESHOLD && throttle >= CORNER_EXIT_THROTTLE_THRESHOLD &&
-                kotlin.math.abs(steering) >= CORNERING_STEERING_THRESHOLD &&
+            brake <= BRAKE_INPUT_THRESHOLD && cornerExitShiftRequested &&
                 downshiftArmed && current > 0 &&
                 rpmFraction <= cornerExitDownshiftRpmFraction ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && throttle >= FULL_THROTTLE_THRESHOLD &&
                 downshiftArmed && current > 0 &&
+                kotlin.math.abs(steering) < CORNERING_STEERING_THRESHOLD &&
                 rpmFraction <= accelerationDownshiftRpmFraction ->
                 current - 1
             brake <= BRAKE_INPUT_THRESHOLD && throttle < COASTING_THROTTLE_THRESHOLD &&
@@ -139,6 +159,30 @@ class AutoGearboxController(
         if (rpmFraction >= downshiftRearmRpmFraction) downshiftArmed = true
     }
 
+    private fun updateCornerExit(steering: Float, throttle: Float, nowMs: Long): Boolean {
+        val steeringMagnitude = kotlin.math.abs(steering)
+        if (steeringMagnitude >= CORNERING_STEERING_THRESHOLD) {
+            cornering = true
+            cornerExitReadySinceMs = null
+            return false
+        }
+        if (!cornering || steeringMagnitude > CORNER_EXIT_STEERING_RELEASE_THRESHOLD) return false
+
+        val readySince = cornerExitReadySinceMs ?: nowMs.also {
+            cornerExitReadySinceMs = it
+        }
+        if (nowMs - readySince > cornerExitWindowMs) {
+            cornering = false
+            cornerExitReadySinceMs = null
+            return false
+        }
+        if (throttle < CORNER_EXIT_THROTTLE_THRESHOLD) return false
+
+        cornering = false
+        cornerExitReadySinceMs = null
+        return true
+    }
+
     private fun reset(gear: Int, gearLimit: Int) {
         controlledGear = gear
         maximumGear = gearLimit
@@ -147,14 +191,29 @@ class AutoGearboxController(
         lastShiftMs = Long.MIN_VALUE
         upshiftArmed = true
         downshiftArmed = true
+        cornering = false
+        cornerExitReadySinceMs = null
     }
 
-    private companion object {
-        const val BRAKE_INPUT_THRESHOLD = 0.10f
-        const val FULL_THROTTLE_THRESHOLD = 0.90f
-        const val PARTIAL_THROTTLE_THRESHOLD = 0.70f
-        const val CORNER_EXIT_THROTTLE_THRESHOLD = 0.75f
-        const val CORNERING_STEERING_THRESHOLD = 0.30f
-        const val COASTING_THROTTLE_THRESHOLD = 0.15f
+    companion object {
+        private const val BRAKE_INPUT_THRESHOLD = 0.10f
+        private const val FULL_THROTTLE_THRESHOLD = 0.90f
+        private const val PARTIAL_THROTTLE_THRESHOLD = 0.70f
+        private const val CORNER_EXIT_THROTTLE_THRESHOLD = 0.75f
+        private const val CORNERING_STEERING_THRESHOLD = 0.30f
+        private const val CORNER_EXIT_STEERING_RELEASE_THRESHOLD = 0.18f
+        private const val COASTING_THROTTLE_THRESHOLD = 0.15f
+
+        fun boostMode(): AutoGearboxController = AutoGearboxController(
+            fullThrottleUpshiftRpmFraction = 0.94f,
+            partialThrottleUpshiftRpmFraction = 0.90f,
+            rpmLimitUpshiftFraction = 0.97f,
+            brakingDownshiftRpmFraction = 0.74f,
+            cornerExitDownshiftRpmFraction = 0.70f,
+            accelerationDownshiftRpmFraction = 0.76f,
+            coastingDownshiftRpmFraction = 0.60f,
+            upshiftRearmRpmFraction = 0.84f,
+            downshiftRearmRpmFraction = 0.88f,
+        )
     }
 }
