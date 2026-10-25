@@ -6,10 +6,9 @@ import kotlin.math.sqrt
 
 internal class BoostController(
     private val rampDurationMs: Long = 1_500L,
-    private val maximumMultiplier: Float = 3f,
+    private val maximumMultiplier: Float = 10f,
     private val minimumSpeed: Float = 3f,
     private val maximumInputSpeed: Float = 103f,
-    private val maximumBoostedSpeed: Float = 103f,
 ) {
     data class Velocity(val x: Float, val y: Float, val z: Float)
 
@@ -48,8 +47,7 @@ internal class BoostController(
         val elapsed = (nowMs - startTime).coerceAtLeast(0L)
         val progress = (elapsed.toFloat() / rampDurationMs.coerceAtLeast(1L))
             .coerceIn(0f, 1f)
-        val requestedSpeed = (initialSpeed * exp(ln(maximumMultiplier) * progress))
-            .coerceAtMost(maximumBoostedSpeed)
+        val requestedSpeed = initialSpeed * exp(ln(maximumMultiplier) * progress)
         val targetSpeed = maxOf(speed, requestedSpeed)
         val scale = targetSpeed / speed
         return Velocity(velocityX * scale, velocityY * scale, velocityZ * scale)

@@ -92,10 +92,11 @@ Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
 The optional boost feature rewrites the local vehicle's outgoing velocity state:
-it ramps exponentially to at most 3 times the speed at activation over
-1.5 seconds, with the boosted target capped at 103 m/s (it never reduces native
-speed), and only applies while moving forward with at least 75% throttle and no
-significant braking. Automatic shifts use
+it ramps exponentially to 10 times the speed at activation over 1.5 seconds
+(it never reduces native speed), and only applies while moving forward with at
+least 75% throttle and no significant braking. The automatic gearbox hook is
+temporarily disabled so the game handles gearing normally. When enabled, its
+automatic shifts use
 redline-relative thresholds (86% up at full throttle, 82% at partial throttle,
 and 92% as an RPM-limit fallback; downshifts begin at 68% under braking.
 Upshifts wait 350 ms and downshifts 250 ms after shift acknowledgment. Boost is

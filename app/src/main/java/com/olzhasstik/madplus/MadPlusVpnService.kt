@@ -90,6 +90,7 @@ class MadPlusVpnService : VpnService() {
 
     companion object {
         private const val TAG = "MadPlusVpn"
+        private const val AUTO_GEARBOX_HOOK_ENABLED = false
         private const val PREF_CHAMY_DRIVER_ID = "chamy_driver_id"
         const val ACTION_START = "com.olzhasstik.madplus.START"
         const val ACTION_STOP = "com.olzhasstik.madplus.STOP"
@@ -1240,15 +1241,17 @@ class MadPlusVpnService : VpnService() {
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
             val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
             val profileKey = carId?.let { "car-$it" } ?: carClass?.name
-            TelemetryParser.applyAutoGear(
-                udp.raw,
-                udp.payloadOffset,
-                udp.payloadLength,
-                autoGearbox,
-                SystemClock.elapsedRealtime(),
-                profileKey = profileKey,
-                maximumGearLimit = maximumGearLimit,
-            )
+            if (AUTO_GEARBOX_HOOK_ENABLED) {
+                TelemetryParser.applyAutoGear(
+                    udp.raw,
+                    udp.payloadOffset,
+                    udp.payloadLength,
+                    autoGearbox,
+                    SystemClock.elapsedRealtime(),
+                    profileKey = profileKey,
+                    maximumGearLimit = maximumGearLimit,
+                )
+            }
             TelemetryParser.applyBoost(
                 udp.raw,
                 udp.payloadOffset,
