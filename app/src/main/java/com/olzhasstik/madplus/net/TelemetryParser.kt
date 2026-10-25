@@ -49,9 +49,6 @@ object TelemetryParser {
     private const val VELOCITY_X = 64
     private const val VELOCITY_Y = 68
     private const val VELOCITY_Z = 72
-    private const val TEST_SPEED_MPS = 50f / 3.6f
-    private const val TEST_SPEED_THROTTLE = 0.999f
-    private const val MIN_DIRECTION_MAGNITUDE = 0.001f
     private const val ANGULAR_VELOCITY_X = 76
     private const val ANGULAR_VELOCITY_Y = 80
     private const val ANGULAR_VELOCITY_Z = 84
@@ -96,7 +93,6 @@ object TelemetryParser {
         profileKey: String? = null,
         maximumGearLimit: Int? = null,
         ratioLearningKey: String? = profileKey,
-        boostTestSpeedEnabled: Boolean = false,
     ): Boolean {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE ||
             payloadOffset > payload.size || payloadLength > payload.size - payloadOffset
@@ -184,61 +180,8 @@ object TelemetryParser {
                 writeUInt32LE(payload, stateStart + GEAR, targetGear)
                 changed = true
             }
-            if (boostTestSpeedEnabled && engineRunning && direction == 1 &&
-                throttle >= TEST_SPEED_THROTTLE &&
-                setVelocityMagnitude(payload, stateStart, stateEnd, TEST_SPEED_MPS)
-            ) {
-                changed = true
-            }
         }
         return changed
-    }
-
-    private fun setVelocityMagnitude(
-        payload: ByteArray,
-        stateStart: Int,
-        stateEnd: Int,
-        targetSpeedMps: Float,
-    ): Boolean {
-        val velocityX = readFloatLE(payload, stateStart + VELOCITY_X, stateEnd) ?: return false
-        val velocityY = readFloatLE(payload, stateStart + VELOCITY_Y, stateEnd) ?: return false
-        val velocityZ = readFloatLE(payload, stateStart + VELOCITY_Z, stateEnd) ?: return false
-        if (!velocityX.isFinite() || !velocityY.isFinite() || !velocityZ.isFinite()) return false
-
-        var directionX = velocityX
-        var directionY = velocityY
-        var directionZ = velocityZ
-        var magnitude = sqrt(directionX * directionX + directionY * directionY + directionZ * directionZ)
-        if (!magnitude.isFinite() || magnitude < MIN_DIRECTION_MAGNITUDE) {
-            val rotationX = readFloatLE(payload, stateStart + ROT_X, stateEnd) ?: return false
-            val rotationY = readFloatLE(payload, stateStart + ROT_Y, stateEnd) ?: return false
-            val rotationZ = readFloatLE(payload, stateStart + ROT_Z, stateEnd) ?: return false
-            val rotationW = readFloatLE(payload, stateStart + ROT_W, stateEnd) ?: return false
-            if (!rotationX.isFinite() || !rotationY.isFinite() ||
-                !rotationZ.isFinite() || !rotationW.isFinite()
-            ) return false
-            directionX = 2f * (rotationX * rotationZ + rotationW * rotationY)
-            directionY = 2f * (rotationY * rotationZ - rotationW * rotationX)
-            directionZ = 1f - 2f * (rotationX * rotationX + rotationY * rotationY)
-            magnitude = sqrt(
-                directionX * directionX + directionY * directionY + directionZ * directionZ,
-            )
-            if (!magnitude.isFinite() || magnitude < MIN_DIRECTION_MAGNITUDE) return false
-        }
-
-        val scale = targetSpeedMps / magnitude
-        val targetX = directionX * scale
-        val targetY = directionY * scale
-        val targetZ = directionZ * scale
-        if (!targetX.isFinite() || !targetY.isFinite() || !targetZ.isFinite()) return false
-        writeFloatLE(payload, stateStart + VELOCITY_X, targetX)
-        writeFloatLE(payload, stateStart + VELOCITY_Y, targetY)
-        writeFloatLE(payload, stateStart + VELOCITY_Z, targetZ)
-        return true
-    }
-
-    private fun writeFloatLE(data: ByteArray, offset: Int, value: Float) {
-        writeUInt32LE(data, offset, value.toBits())
     }
 
     data class Telemetry(

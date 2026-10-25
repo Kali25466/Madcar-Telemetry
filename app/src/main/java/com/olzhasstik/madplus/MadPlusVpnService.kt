@@ -1288,7 +1288,6 @@ class MadPlusVpnService : VpnService() {
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
                 ratioLearningKey = carId?.let { "car-$it" },
-                boostTestSpeedEnabled = boostRequested,
             )
         }
         if (isTelemetryCandidate(

@@ -204,59 +204,6 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun boostTestSpeedSetsOutboundSpeedTo50KmhAtFullThrottle() {
-        val payload = packet().apply {
-            putFloat(this, 39 + 64, 3f)
-            putFloat(this, 39 + 68, 4f)
-            putFloat(this, 39 + 72, 0f)
-            putFloat(this, 39 + 108, 1f)
-            putInt(this, 39 + 100, 1)
-        }
-
-        assertTrue(
-            TelemetryParser.applyAutoGear(
-                payload,
-                payloadOffset = 0,
-                payloadLength = payload.size,
-                controller = AutoGearboxController.boostMode(),
-                nowMs = 1_000,
-                boostTestSpeedEnabled = true,
-            ),
-        )
-
-        val velocityX = readFloat(payload, 39 + 64)
-        val velocityY = readFloat(payload, 39 + 68)
-        val velocityZ = readFloat(payload, 39 + 72)
-        assertEquals(50f, kotlin.math.sqrt(
-            velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ,
-        ) * 3.6f, 0.001f)
-        assertEquals(0.6f, velocityX / velocityY, 0.001f)
-    }
-
-    @Test
-    fun boostTestSpeedDoesNothingWhenBoostIsInactiveOrThrottleIsNotFull() {
-        val payload = packet().apply {
-            putFloat(this, 39 + 64, 3f)
-            putFloat(this, 39 + 68, 4f)
-            putFloat(this, 39 + 72, 0f)
-            putFloat(this, 39 + 108, 0.99f)
-            putInt(this, 39 + 100, 1)
-        }
-
-        TelemetryParser.applyAutoGear(
-            payload,
-            payloadOffset = 0,
-            payloadLength = payload.size,
-            controller = AutoGearboxController.boostMode(),
-            nowMs = 1_000,
-        )
-
-        assertEquals(3f, readFloat(payload, 39 + 64))
-        assertEquals(4f, readFloat(payload, 39 + 68))
-        assertEquals(0f, readFloat(payload, 39 + 72))
-    }
-
-    @Test
     fun rpmBelowFloorRemainsRealAndFirstGearCanStillUpshiftAtRedline() {
         val payload = packet().apply {
             putFloat(this, 39 + 96, 4_999f)
