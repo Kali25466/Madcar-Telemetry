@@ -97,8 +97,10 @@ at full throttle, Boost holds the gear until the 7,509-RPM reference redline.
 After Boost is disabled, that sequence finishes with one full-throttle redline
 upshift when possible, then returns to the game's control. Independently, an
 always-on 5,000-RPM floor requests one downshift below the threshold and will
-not request another until RPM rises to 5,500, preventing repeated downshifts
-while RPM telemetry catches up. Stable per-gear RPM-to-speed samples reject
+clamp the outgoing RPM field to 5,000 while the engine is running. It will not
+request another downshift until RPM rises to 5,500, preventing repeated
+downshifts while RPM telemetry catches up. The packet clamp does not directly
+change the game's internal engine RPM. Stable per-gear RPM-to-speed samples reject
 downshifts predicted to exceed the reference redline or fail to clear the floor;
 without enough samples, a conservative current-RPM guard is used. These are
 generic heuristics, not measured per-car peak-power targets; exact power-band

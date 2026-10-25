@@ -204,6 +204,44 @@ class TelemetryParserTest {
     }
 
     @Test
+    fun runningEngineRpmBelowFloorIsClampedInOutboundState() {
+        val payload = packet().apply {
+            putFloat(this, 39 + 96, 4_999f)
+            putInt(this, 39 + 112, 1)
+            putInt(this, 39 + 100, 1)
+        }
+
+        TelemetryParser.applyAutoGear(
+            payload,
+            payloadOffset = 0,
+            payloadLength = payload.size,
+            controller = AutoGearboxController.boostMode(),
+            nowMs = 1_000,
+        )
+
+        assertEquals(5_000f, readFloat(payload, 39 + 96))
+        assertEquals(1, readInt(payload, 39 + 112))
+    }
+
+    @Test
+    fun stoppedEngineRpmIsNotFalselyClamped() {
+        val payload = packet().apply {
+            putFloat(this, 39 + 96, 0f)
+            this[39 + 124] = 0
+        }
+
+        TelemetryParser.applyAutoGear(
+            payload,
+            payloadOffset = 0,
+            payloadLength = payload.size,
+            controller = AutoGearboxController.boostMode(),
+            nowMs = 1_000,
+        )
+
+        assertEquals(0f, readFloat(payload, 39 + 96))
+    }
+
+    @Test
     fun autoGearRetriesUnacknowledgedUpshiftWithoutPermanentlyCappingGearbox() {
         val controller = AutoGearboxController()
         val rawGearSixRequest = packet().apply {
@@ -679,6 +717,50 @@ class TelemetryParserTest {
         assertEquals(3, update(3, 5_499f, 1_020))
         assertEquals(3, update(3, 5_500f, 1_030))
         assertEquals(2, update(3, 5_000f, 1_300))
+    }
+
+    @Test
+    fun floorDownshiftRetriesAfterMissingAcknowledgement() {
+        val controller = AutoGearboxController.boostMode()
+
+        fun update(gear: Int, nowMs: Long) = controller.nextGear(
+            gear = gear,
+            rpm = 5_000f,
+            throttle = 0.5f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(3, update(4, 1_000))
+        assertEquals(3, update(4, 2_500))
+        assertEquals(3, update(4, 2_750))
+    }
+
+    @Test
+    fun boostCanUpshiftFromFirstGearAtReferenceRedline() {
+        val controller = AutoGearboxController.boostMode()
+        controller.setBoostActive(true)
+
+        fun update(nowMs: Long) = controller.nextGear(
+            gear = 1,
+            rpm = 7_509f,
+            throttle = 1f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(1, update(1_000))
+        assertEquals(2, update(1_010))
     }
 
     @Test

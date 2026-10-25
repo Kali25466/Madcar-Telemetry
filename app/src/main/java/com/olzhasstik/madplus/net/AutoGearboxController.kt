@@ -84,7 +84,6 @@ class AutoGearboxController(
             boostEntryDownshiftPending = false
             postBoostUpshiftPending =
                 boostDownshiftCompleted || boostEntryDownshiftAwaitingAck
-            postBoostUpshiftAwaitingAck = false
             postBoostStartedMs = 0L
         }
     }
@@ -180,19 +179,28 @@ class AutoGearboxController(
             }
             if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
                 if (pending > gear) upshiftArmed = true else downshiftArmed = true
+                if (pending < gear && rpm <= MIN_RPM_FLOOR) {
+                    floorDownshiftArmed = true
+                }
                 pendingGear = null
                 controlledGear = gear
                 lastShiftMs = nowMs
                 updateShiftArms(rpm / redlineRpm)
                 if (postBoostUpshiftAwaitingAck) {
                     postBoostUpshiftAwaitingAck = false
-                    postBoostUpshiftPending = false
-                    boostDownshiftCompleted = false
+                    val stillInPostBoostWindow =
+                        nowMs - postBoostStartedMs < POST_BOOST_TIMEOUT_MS
+                    postBoostUpshiftPending = stillInPostBoostWindow
+                    if (!stillInPostBoostWindow) boostDownshiftCompleted = false
                 }
                 if (boostEntryDownshiftAwaitingAck) {
                     boostEntryDownshiftAwaitingAck = false
                     boostDownshiftCompleted = false
-                    postBoostUpshiftPending = false
+                    if (boostActive && gear > 1 && pending < gear) {
+                        boostEntryDownshiftPending = true
+                    } else {
+                        postBoostUpshiftPending = false
+                    }
                 }
                 return gear
             }
@@ -487,6 +495,7 @@ class AutoGearboxController(
         lastShiftMs = Long.MIN_VALUE
         upshiftArmed = true
         downshiftArmed = true
+        floorDownshiftArmed = true
         cornering = false
         cornerExitPendingUntilMs = null
     }

@@ -56,6 +56,7 @@ object TelemetryParser {
     private const val CLUTCH = 92
     private const val RPM = 96
     private const val MAX_WIRE_RPM = 20_000f
+    private const val MIN_RPM_FLOOR = 5_000f
     private const val DIRECTION = 100
     private const val FUEL = 104
     private const val THROTTLE = 108
@@ -160,9 +161,15 @@ object TelemetryParser {
                 !steering.isFinite() || steering !in -1f..1f || direction !in -1..1
             ) return@repeat
 
+            val effectiveRpm = if (engineRunning && rpm < MIN_RPM_FLOOR) {
+                writeFloatLE(payload, stateStart + RPM, MIN_RPM_FLOOR)
+                MIN_RPM_FLOOR
+            } else {
+                rpm
+            }
             val targetGear = controller.nextGear(
                 gear = gear,
-                rpm = rpm,
+                rpm = effectiveRpm,
                 throttle = throttle,
                 brake = brake,
                 clutch = clutch,
@@ -173,7 +180,7 @@ object TelemetryParser {
                 nowMs = nowMs,
                 profileKey = profileKey,
                 maximumGearLimit = maximumGearLimit,
-                speedMps = speedMps,
+                speedMps = speedMps.takeUnless { effectiveRpm != rpm },
                 ratioLearningKey = ratioLearningKey,
             ) ?: return@repeat
             if (targetGear != gear) {
@@ -182,6 +189,10 @@ object TelemetryParser {
             }
         }
         return changed
+    }
+
+    private fun writeFloatLE(data: ByteArray, offset: Int, value: Float) {
+        writeUInt32LE(data, offset, value.toBits())
     }
 
     data class Telemetry(
