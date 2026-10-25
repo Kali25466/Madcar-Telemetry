@@ -312,7 +312,13 @@ class AutoGearboxController(
             canFloorDownshift(current, rpm)
         ) {
             val target = requestShift(current, current - 1, nowMs)
-            if (target != current) floorDownshiftArmed = false
+            if (target != current) {
+                floorDownshiftArmed = false
+                if (boostActive && boostEntryDownshiftPending) {
+                    boostEntryDownshiftPending = false
+                    boostEntryDownshiftAwaitingAck = true
+                }
+            }
             return target
         }
 
@@ -321,29 +327,29 @@ class AutoGearboxController(
         if (boostEntryDownshiftPending) {
             if (current <= 1) {
                 boostEntryDownshiftPending = false
-                return current
-            }
-            val safeDownshift = downshiftArmed && canDownshift(
+            } else {
+                val safeDownshift = downshiftArmed && canDownshift(
                     currentGear = current,
                     rpm = rpm,
                     minimumRpmFraction = MIN_SAFE_DOWNSHIFT_RPM_FRACTION,
                     fallbackRpmFraction = MAX_FALLBACK_DOWNSHIFT_RPM_FRACTION,
                 )
-            if (!safeDownshift) {
-                if (throttle >= FULL_THROTTLE_THRESHOLD &&
-                    current < maximumGear && rpm >= redlineRpm
-                ) {
-                    boostEntryDownshiftPending = false
-                    return requestShift(current, current + 1, nowMs, bypassCooldown = true)
+                if (!safeDownshift) {
+                    if (throttle >= FULL_THROTTLE_THRESHOLD &&
+                        current < maximumGear && rpm >= redlineRpm
+                    ) {
+                        boostEntryDownshiftPending = false
+                        return requestShift(current, current + 1, nowMs, bypassCooldown = true)
+                    }
+                    return current
                 }
-                return current
+                val target = requestShift(current, current - 1, nowMs)
+                if (target != current) {
+                    boostEntryDownshiftPending = false
+                    boostEntryDownshiftAwaitingAck = true
+                }
+                return target
             }
-            val target = requestShift(current, current - 1, nowMs)
-            if (target != current) {
-                boostEntryDownshiftPending = false
-                boostEntryDownshiftAwaitingAck = true
-            }
-            return target
         }
 
         if (throttle >= FULL_THROTTLE_THRESHOLD &&

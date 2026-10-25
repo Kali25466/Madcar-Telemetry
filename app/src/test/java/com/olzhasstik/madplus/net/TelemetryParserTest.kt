@@ -204,23 +204,39 @@ class TelemetryParserTest {
     }
 
     @Test
-    fun runningEngineRpmBelowFloorIsClampedInOutboundState() {
+    fun rpmBelowFloorRemainsRealAndFirstGearCanStillUpshiftAtRedline() {
         val payload = packet().apply {
             putFloat(this, 39 + 96, 4_999f)
             putInt(this, 39 + 112, 1)
             putInt(this, 39 + 100, 1)
         }
+        val controller = AutoGearboxController.boostMode()
+        controller.setBoostActive(true)
 
         TelemetryParser.applyAutoGear(
             payload,
             payloadOffset = 0,
             payloadLength = payload.size,
-            controller = AutoGearboxController.boostMode(),
+            controller = controller,
             nowMs = 1_000,
         )
 
-        assertEquals(5_000f, readFloat(payload, 39 + 96))
+        assertEquals(4_999f, readFloat(payload, 39 + 96))
         assertEquals(1, readInt(payload, 39 + 112))
+
+        putFloat(payload, 39 + 96, 7_509f)
+        putFloat(payload, 39 + 108, 1f)
+        assertTrue(
+            TelemetryParser.applyAutoGear(
+                payload,
+                payloadOffset = 0,
+                payloadLength = payload.size,
+                controller = controller,
+                nowMs = 1_010,
+            ),
+        )
+        assertEquals(7_509f, readFloat(payload, 39 + 96))
+        assertEquals(2, readInt(payload, 39 + 112))
     }
 
     @Test
@@ -759,7 +775,7 @@ class TelemetryParserTest {
             nowMs = nowMs,
         )
 
-        assertEquals(1, update(1_000))
+        assertEquals(2, update(1_000))
         assertEquals(2, update(1_010))
     }
 

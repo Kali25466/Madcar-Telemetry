@@ -97,17 +97,17 @@ at full throttle, Boost holds the gear until the 7,509-RPM reference redline.
 After Boost is disabled, that sequence finishes with one full-throttle redline
 upshift when possible, then returns to the game's control. Independently, an
 always-on 5,000-RPM floor requests one downshift below the threshold and will
-clamp the outgoing RPM field to 5,000 while the engine is running. It will not
 request another downshift until RPM rises to 5,500, preventing repeated
-downshifts while RPM telemetry catches up. The packet clamp does not directly
-change the game's internal engine RPM. Stable per-gear RPM-to-speed samples reject
-downshifts predicted to exceed the reference redline or fail to clear the floor;
-without enough samples, a conservative current-RPM guard is used. These are
-generic heuristics, not measured per-car peak-power targets; exact power-band
-tuning requires the game's configured vehicle data. Shifts remain adjacent
-and are sent by rewriting the outgoing gear field; this is not the game's
-internal gear-shift procedure. Boost is intended for solo hot-lapping, not
-shared races.
+downshifts while RPM telemetry catches up. The outgoing RPM is never fabricated:
+the gearbox acts on the actual reported value, so a low-RPM gear can still rev
+to the redline and upshift, including from first gear. Stable per-gear RPM-to-speed
+samples reject downshifts predicted to exceed the reference redline or fail to
+clear the floor; without enough samples, a conservative current-RPM guard is
+used. These are generic heuristics, not measured per-car peak-power targets;
+exact power-band tuning requires the game's configured vehicle data. Shifts
+remain adjacent and are sent by rewriting the outgoing gear field; this is not
+the game's internal gear-shift procedure. Boost is intended for solo
+hot-lapping, not shared races.
 The telemetry recorder can be started from Settings under Gameplay. It writes
 JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
 gear rewrite occurred, and the original gear to the selected telemetry folder.
