@@ -867,6 +867,8 @@ private fun HubRoot(
                         telemetryFolderConfigured = telemetryFolderConfigured,
                         chamyDataCollectionEnabled = chamyDataCollectionEnabled,
                         boostEnabled = boostEnabled,
+                        telemetryRecording = MadPlusState.telemetryRecording,
+                        lastTelemetryExportPath = MadPlusState.lastTelemetryExportPath,
                         onLanguageChange = {
                             language = it
                             MadPlusPrefs.setLanguage(context, it)
@@ -886,6 +888,12 @@ private fun HubRoot(
                             boostEnabled = enabled
                             MadPlusPrefs.setBoostEnabled(context, enabled)
                             applyOverlayPreferences()
+                        },
+                        onTelemetryRecordingChange = { enabled ->
+                            context.sendServiceAction(
+                                if (enabled) MadPlusVpnService.ACTION_RECORD_START
+                                else MadPlusVpnService.ACTION_RECORD_STOP,
+                            )
                         },
                         onDeleteSharedLapTraces = deleteSharedLapTraces,
                         onDeleteSharedSessionLapTimes = deleteSharedSessionLapTimes,

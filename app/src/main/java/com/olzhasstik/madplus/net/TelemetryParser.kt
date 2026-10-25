@@ -16,6 +16,9 @@ object TelemetryParser {
             steering: Float, engineRunning: Boolean, changingGear: Boolean,
             controlsValid: Boolean, isLocalPlayer: Boolean,
             senderTimeMs: Long, senderSessionId: Long,
+            boostArmed: Boolean?,
+            boostRewriteApplied: Boolean?,
+            unboostedSpeedKmh: Float?,
         )
     }
     private const val INCLUDE_RAW_HEX = false
@@ -278,6 +281,9 @@ object TelemetryParser {
         val isLocalPlayer: Boolean = false,
         val senderTimeMs: Long? = null,
         val senderSessionId: Long? = null,
+        val boostArmed: Boolean? = null,
+        val boostRewriteApplied: Boolean? = null,
+        val unboostedSpeedKmh: Float? = null,
     ) {
         fun toJson(networkLatencyMs: Int? = null): String = buildString(272) {
             append("{\"t\":").append(t)
@@ -296,6 +302,8 @@ object TelemetryParser {
             velocityX?.let { append(",\"velocityX\":").append(it) }
             velocityY?.let { append(",\"velocityY\":").append(it) }
             velocityZ?.let { append(",\"velocityZ\":").append(it) }
+            wireSpeed?.let { append(",\"wireSpeedKmh\":").append(it * 3.6f) }
+            unboostedSpeedKmh?.let { append(",\"unboostedSpeedKmh\":").append(it) }
             angularVelocityX?.let { append(",\"angularVelocityX\":").append(it) }
             angularVelocityY?.let { append(",\"angularVelocityY\":").append(it) }
             angularVelocityZ?.let { append(",\"angularVelocityZ\":").append(it) }
@@ -311,6 +319,8 @@ object TelemetryParser {
             steering?.let { append(",\"steering\":").append(it) }
             engineRunning?.let { append(",\"engineRunning\":").append(it) }
             changingGear?.let { append(",\"changingGear\":").append(it) }
+            boostArmed?.let { append(",\"boostArmed\":").append(it) }
+            boostRewriteApplied?.let { append(",\"boostRewriteApplied\":").append(it) }
             networkLatencyMs?.takeIf { it >= 0 }?.let {
                 append(",\"networkLatencyMs\":").append(it)
             }
@@ -450,6 +460,9 @@ object TelemetryParser {
         onRaceLap: ((RaceLapEvent) -> Unit)? = null,
         onTelemetry: PrimitiveTelemetrySink,
         isMadcarFlow: Boolean = false,
+        boostArmed: Boolean? = null,
+        boostRewriteApplied: Boolean? = null,
+        unboostedSpeedKmh: Float? = null,
     ) {
         forEachTelemetry(
             payload = payload,
@@ -462,6 +475,9 @@ object TelemetryParser {
             onTelemetry = NOOP_TELEMETRY,
             onPrimitiveTelemetry = onTelemetry,
             isMadcarFlow = isMadcarFlow,
+            boostArmed = boostArmed,
+            boostRewriteApplied = boostRewriteApplied,
+            unboostedSpeedKmh = unboostedSpeedKmh,
         )
     }
 
@@ -476,6 +492,9 @@ object TelemetryParser {
         onTelemetry: (Telemetry) -> Unit,
         onPrimitiveTelemetry: PrimitiveTelemetrySink? = null,
         isMadcarFlow: Boolean = false,
+        boostArmed: Boolean? = null,
+        boostRewriteApplied: Boolean? = null,
+        unboostedSpeedKmh: Float? = null,
     ) {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE) return
         if (payloadOffset > payload.size || payloadLength > payload.size - payloadOffset) return
@@ -629,6 +648,9 @@ object TelemetryParser {
                     steering ?: 0f, engineRunning ?: false, changingGear ?: false,
                     controlsValid, localOutbound,
                     senderTimeValue, senderSessionValue,
+                    boostArmed,
+                    boostRewriteApplied,
+                    unboostedSpeedKmh,
                 )
             } else {
                 onTelemetry(Telemetry(
@@ -644,6 +666,9 @@ object TelemetryParser {
                     handbrake = handbrakeValue, steering = steeringValue,
                     engineRunning = engineRunningValue, changingGear = changingGearValue,
                     rawHex = if (INCLUDE_RAW_HEX) payload.toHex(commandStart, commandEnd) else null,
+                    boostArmed = boostArmed,
+                    boostRewriteApplied = boostRewriteApplied,
+                    unboostedSpeedKmh = unboostedSpeedKmh,
                 ))
             }
         }

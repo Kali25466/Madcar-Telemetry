@@ -1109,7 +1109,14 @@ class MadPlusVpnService : VpnService() {
                 if (!UdpDatagram.parseInto(packetView, udpView)) continue
                 val udp = udpView
 
-                relayUdpOut(packetView, udp, output)
+                val unboostedSpeedKmh = if (
+                    telemetryRecorder != null && TelemetryParser.isMadcarPort(udp.dstPort)
+                ) {
+                    readOutboundSpeedKmh(udp)
+                } else {
+                    null
+                }
+                val boostRewriteApplied = relayUdpOut(packetView, udp, output)
                 
                 
                 enqueueUdpObservation(
@@ -1119,6 +1126,9 @@ class MadPlusVpnService : VpnService() {
                     srcPort = udp.srcPort,
                     dstPort = udp.dstPort,
                     localOutbound = true,
+                    boostArmedAtCapture = boostEnabledState && boostActive.get(),
+                    boostRewriteAppliedAtCapture = boostRewriteApplied,
+                    unboostedSpeedKmh = unboostedSpeedKmh,
                 )
                 cleanupIdleUdpSessions(System.nanoTime())
             }
@@ -1161,6 +1171,9 @@ class MadPlusVpnService : VpnService() {
         dstPort: Int,
         localOutbound: Boolean,
         isMadcarFlow: Boolean = false,
+        boostArmedAtCapture: Boolean? = null,
+        boostRewriteAppliedAtCapture: Boolean? = null,
+        unboostedSpeedKmh: Float? = null,
     ) {
         if (!running || length <= 0) return
         val inspectChat = hazardEnabled() || startLightsEnabled()
@@ -1225,6 +1238,9 @@ class MadPlusVpnService : VpnService() {
                                 }
                             },
                             onTelemetry = ::handlePrimitiveTelemetry,
+                            boostArmed = boostArmedAtCapture,
+                            boostRewriteApplied = boostRewriteAppliedAtCapture,
+                            unboostedSpeedKmh = unboostedSpeedKmh,
                         )
                     }
                 }
@@ -1234,8 +1250,31 @@ class MadPlusVpnService : VpnService() {
         }
     }
 
-    private fun relayUdpOut(packet: IPv4Packet.View, udp: UdpDatagram.View, output: FileOutputStream) {
-        val session = getOrCreateUdpSession(packet, udp, output) ?: return
+    private fun readOutboundSpeedKmh(udp: UdpDatagram.View): Float? {
+        var speedKmh: Float? = null
+        TelemetryParser.forEachTelemetry(
+            payload = udp.raw,
+            payloadOffset = udp.payloadOffset,
+            payloadLength = udp.payloadLength,
+            dstPort = udp.dstPort,
+            srcPort = udp.srcPort,
+            localOutbound = true,
+            onTelemetry = { telemetry ->
+                if (telemetry.isLocalPlayer) {
+                    speedKmh = telemetry.wireSpeed?.times(3.6f)
+                }
+            },
+        )
+        return speedKmh
+    }
+
+    private fun relayUdpOut(
+        packet: IPv4Packet.View,
+        udp: UdpDatagram.View,
+        output: FileOutputStream,
+    ): Boolean {
+        val session = getOrCreateUdpSession(packet, udp, output) ?: return false
+        var boostRewriteApplied = false
         if (TelemetryParser.isMadcarPort(udp.dstPort)) {
             val carId = PhotonPlayerTracker.shared.localCarId
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
@@ -1252,7 +1291,7 @@ class MadPlusVpnService : VpnService() {
                     maximumGearLimit = maximumGearLimit,
                 )
             }
-            TelemetryParser.applyBoost(
+            boostRewriteApplied = TelemetryParser.applyBoost(
                 udp.raw,
                 udp.payloadOffset,
                 udp.payloadLength,
@@ -1287,6 +1326,7 @@ class MadPlusVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "udp gonderim hatasi (${IPv4Packet.addressToString(packet.dstIp)}:${udp.dstPort}): ${e.message}")
         }
+        return boostRewriteApplied
     }
 
     private fun getOrCreateUdpSession(
@@ -1453,6 +1493,9 @@ class MadPlusVpnService : VpnService() {
         isLocalPlayer: Boolean,
         senderTimeMs: Long,
         senderSessionId: Long,
+        boostArmed: Boolean?,
+        boostRewriteApplied: Boolean?,
+        unboostedSpeedKmh: Float?,
     ) {
         if (!running) return
         val nowMs = SystemClock.elapsedRealtime()
@@ -1497,6 +1540,9 @@ class MadPlusVpnService : VpnService() {
                 isLocalPlayer = isLocalPlayer,
                 senderTimeMs = senderTimeMs.takeIf { isLocalPlayer },
                 senderSessionId = senderSessionId.takeIf { isLocalPlayer },
+                boostArmed = boostArmed.takeIf { isLocalPlayer },
+                boostRewriteApplied = boostRewriteApplied.takeIf { isLocalPlayer },
+                unboostedSpeedKmh = unboostedSpeedKmh.takeIf { isLocalPlayer },
             )
             recorder?.enqueue(telemetry)
             if (isLocalPlayer) chamyRecorder?.enqueue(telemetry)

@@ -101,6 +101,11 @@ redline-relative thresholds (86% up at full throttle, 82% at partial throttle,
 and 92% as an RPM-limit fallback; downshifts begin at 68% under braking.
 Upshifts wait 350 ms and downshifts 250 ms after shift acknowledgment. Boost is
 intended for solo hot-lapping, not shared races.
+The Developer Settings telemetry recorder can also be started from Settings
+under Gameplay as a boost-test log. It writes JSONL samples with velocity,
+throttle, brake, gear, RPM, and the boost armed state to the selected telemetry
+folder; outbound samples are captured after the boost packet rewrite and include
+the pre-boost speed and whether that packet's velocity was changed.
 
 Do not commit credentials, captured user traffic, generated APKs, build
 directories, or private deployment configuration.

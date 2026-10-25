@@ -569,6 +569,33 @@ class TelemetryParserTest {
         assertEquals(4, readInt(boostedPacket, 39 + 112))
     }
 
+    @Test
+    fun telemetryJsonIncludesBoostStateAndReadableSpeed() {
+        val json = TelemetryParser.Telemetry(
+            t = 1_000L,
+            playerId = 1,
+            x = 0f,
+            y = 0f,
+            z = 0f,
+            rotX = 0f,
+            rotY = 0f,
+            rotZ = 0f,
+            rotW = 1f,
+            velocityX = 20f,
+            velocityY = 0f,
+            velocityZ = 0f,
+            isLocalPlayer = true,
+            boostArmed = true,
+            boostRewriteApplied = true,
+            unboostedSpeedKmh = 65f,
+        ).toJson()
+
+        assertTrue(json.contains("\"wireSpeedKmh\":72.0"))
+        assertTrue(json.contains("\"boostArmed\":true"))
+        assertTrue(json.contains("\"boostRewriteApplied\":true"))
+        assertTrue(json.contains("\"unboostedSpeedKmh\":65.0"))
+    }
+
     private fun packet(
         stateSize: Int = 133,
         prefix: ByteArray = byteArrayOf(
