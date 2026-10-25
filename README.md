@@ -92,19 +92,19 @@ Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
 The optional boost button switches to an aggressive automatic gear schedule;
-it does not rewrite velocity. While Boost is active, a steering-release at a
-corner exit can request a one-gear downshift to raise RPM, and full-throttle
-upshifts wait until the controller's 7,509-RPM reference redline. Partial
-throttle upshifts still use a lower RPM threshold. These are generic heuristics,
-not measured per-car peak-power targets;
-exact power-band tuning requires the game's configured vehicle data. While
-Boost is active, the controller learns each gear's RPM-to-speed ratio from
-stable telemetry and uses confident adjacent-gear estimates to avoid shifts
-predicted to bog the engine or exceed its reference redline. Until enough
-samples are available, it uses the conservative RPM thresholds. A corner-exit
-downshift request remains available through the shift cooldown window. Gear
-changes remain adjacent and use the packet acknowledgement/cooldown logic.
-Boost is intended for solo hot-lapping, not shared races.
+it does not rewrite velocity. Enabling Boost requests one safe downshift; at
+full throttle, the controller then holds the gear until the 7,509-RPM
+reference redline. Disabling Boost after that downshift keeps the controller
+engaged until full throttle reaches the same redline and the next upshift is
+acknowledged, then normal game control resumes. If that condition is not met
+within five seconds, control returns to the game. Stable per-gear RPM-to-speed
+samples guard the downshift against predicted over-revving; without enough
+samples, a conservative RPM guard is used. These are generic heuristics, not
+measured per-car peak-power targets;
+exact power-band tuning requires the game's configured vehicle data. Shifts
+remain adjacent and are sent by rewriting the outgoing gear field; this is not
+the game's internal gear-shift procedure. Boost is intended for solo
+hot-lapping, not shared races.
 The telemetry recorder can be started from Settings under Gameplay. It writes
 JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
 gear rewrite occurred, and the original gear to the selected telemetry folder.

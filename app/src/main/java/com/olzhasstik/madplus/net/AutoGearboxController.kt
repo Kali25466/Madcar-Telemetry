@@ -1,6 +1,7 @@
 package com.olzhasstik.madplus.net
 
 class AutoGearboxController(
+    private val driverTriggeredBoost: Boolean = false,
     private val maximumSupportedGear: Int = 6,
     private val redlineRpm: Float = 7_509f,
     private val upshiftCooldownMs: Long = 350L,
@@ -30,6 +31,13 @@ class AutoGearboxController(
     private var initialized = false
     private var cornering = false
     private var cornerExitPendingUntilMs: Long? = null
+    private var boostActive = false
+    private var boostEntryDownshiftPending = false
+    private var boostEntryDownshiftAwaitingAck = false
+    private var boostDownshiftCompleted = false
+    private var postBoostUpshiftPending = false
+    private var postBoostUpshiftAwaitingAck = false
+    private var postBoostStartedMs = 0L
     private val ratioGearSlots = maximumSupportedGear.coerceIn(1, 6) + 1
     private val rpmPerSpeedByGear = FloatArray(ratioGearSlots)
     private val ratioSamplesByGear = IntArray(ratioGearSlots)
@@ -50,6 +58,55 @@ class AutoGearboxController(
         initialized = false
         cornering = false
         cornerExitPendingUntilMs = null
+        boostActive = false
+        boostEntryDownshiftPending = false
+        boostEntryDownshiftAwaitingAck = false
+        boostDownshiftCompleted = false
+        postBoostUpshiftPending = false
+        postBoostUpshiftAwaitingAck = false
+        postBoostStartedMs = 0L
+    }
+
+    @Synchronized
+    fun setBoostActive(active: Boolean) {
+        if (!driverTriggeredBoost || boostActive == active) return
+        boostActive = active
+        if (active) {
+            boostEntryDownshiftPending = true
+            boostEntryDownshiftAwaitingAck = false
+            boostDownshiftCompleted = false
+            postBoostUpshiftPending = false
+            postBoostUpshiftAwaitingAck = false
+            postBoostStartedMs = 0L
+            controlledGear = null
+            pendingGear = null
+            initialized = false
+            lastShiftMs = Long.MIN_VALUE
+            upshiftArmed = true
+            downshiftArmed = true
+        } else {
+            boostEntryDownshiftPending = false
+            postBoostUpshiftPending =
+                boostDownshiftCompleted || boostEntryDownshiftAwaitingAck
+            postBoostUpshiftAwaitingAck = false
+            postBoostStartedMs = 0L
+        }
+    }
+
+    @Synchronized
+    fun shouldContinueAfterBoost(): Boolean =
+        driverTriggeredBoost &&
+            (postBoostUpshiftPending || postBoostUpshiftAwaitingAck || pendingGear != null)
+
+    @Synchronized
+    fun clearBoostSequence() {
+        boostEntryDownshiftPending = false
+        boostEntryDownshiftAwaitingAck = false
+        boostDownshiftCompleted = false
+        postBoostUpshiftPending = false
+        postBoostUpshiftAwaitingAck = false
+        postBoostStartedMs = 0L
+        pendingGear = null
     }
 
     @Synchronized
@@ -112,6 +169,16 @@ class AutoGearboxController(
                 pendingGear = null
                 lastShiftMs = nowMs
                 updateShiftArms(rpm / redlineRpm)
+                if (postBoostUpshiftAwaitingAck && gear > 0) {
+                    postBoostUpshiftAwaitingAck = false
+                    postBoostUpshiftPending = false
+                    boostDownshiftCompleted = false
+                }
+                if (boostEntryDownshiftAwaitingAck) {
+                    boostEntryDownshiftAwaitingAck = false
+                    boostDownshiftCompleted = true
+                    if (!boostActive) postBoostUpshiftPending = true
+                }
                 return gear
             }
             if (nowMs - pendingSinceMs >= shiftAckTimeoutMs) {
@@ -120,6 +187,16 @@ class AutoGearboxController(
                 controlledGear = gear
                 lastShiftMs = nowMs
                 updateShiftArms(rpm / redlineRpm)
+                if (postBoostUpshiftAwaitingAck) {
+                    postBoostUpshiftAwaitingAck = false
+                    postBoostUpshiftPending = false
+                    boostDownshiftCompleted = false
+                }
+                if (boostEntryDownshiftAwaitingAck) {
+                    boostEntryDownshiftAwaitingAck = false
+                    boostDownshiftCompleted = false
+                    postBoostUpshiftPending = false
+                }
                 return gear
             }
             return pending
@@ -137,6 +214,14 @@ class AutoGearboxController(
                 steering = steering,
                 changingGear = changingGear,
                 speedMps = speedMps,
+            )
+        }
+        if (driverTriggeredBoost) {
+            return nextDriverTriggeredBoostGear(
+                current = current,
+                rpm = rpm,
+                throttle = throttle,
+                nowMs = nowMs,
             )
         }
         val rpmFraction = rpm / redlineRpm
@@ -196,6 +281,84 @@ class AutoGearboxController(
             return next
         }
         return current
+    }
+
+    private fun nextDriverTriggeredBoostGear(
+        current: Int,
+        rpm: Float,
+        throttle: Float,
+        nowMs: Long,
+    ): Int {
+        if (!boostActive) {
+            if (!postBoostUpshiftPending) return current
+            if (postBoostStartedMs == 0L) postBoostStartedMs = nowMs
+            if (nowMs - postBoostStartedMs >= POST_BOOST_TIMEOUT_MS) {
+                postBoostUpshiftPending = false
+                boostDownshiftCompleted = false
+                return current
+            }
+            if (throttle < FULL_THROTTLE_THRESHOLD || rpm < redlineRpm ||
+                current <= 0 || current >= maximumGear
+            ) return current
+            postBoostUpshiftAwaitingAck = true
+            postBoostUpshiftPending = false
+            return requestShift(current, current + 1, nowMs, bypassCooldown = true)
+        }
+
+        if (boostEntryDownshiftPending) {
+            if (current <= 1) {
+                boostEntryDownshiftPending = false
+                return current
+            }
+            val safeDownshift = downshiftArmed && canDownshift(
+                    currentGear = current,
+                    rpm = rpm,
+                    minimumRpmFraction = MIN_SAFE_DOWNSHIFT_RPM_FRACTION,
+                    fallbackRpmFraction = MAX_FALLBACK_DOWNSHIFT_RPM_FRACTION,
+                )
+            if (!safeDownshift) {
+                if (throttle >= FULL_THROTTLE_THRESHOLD &&
+                    current < maximumGear && rpm >= redlineRpm
+                ) {
+                    boostEntryDownshiftPending = false
+                    return requestShift(current, current + 1, nowMs, bypassCooldown = true)
+                }
+                return current
+            }
+            val target = requestShift(current, current - 1, nowMs)
+            if (target != current) {
+                boostEntryDownshiftPending = false
+                boostEntryDownshiftAwaitingAck = true
+            }
+            return target
+        }
+
+        if (throttle >= FULL_THROTTLE_THRESHOLD &&
+            current < maximumGear && rpm >= redlineRpm
+        ) {
+            return requestShift(current, current + 1, nowMs, bypassCooldown = true)
+        }
+        return current
+    }
+
+    private fun requestShift(
+        current: Int,
+        next: Int,
+        nowMs: Long,
+        bypassCooldown: Boolean = false,
+    ): Int {
+        val shiftCooldownMs =
+            if (next > current) upshiftCooldownMs else downshiftCooldownMs
+        if (!bypassCooldown && lastShiftMs != Long.MIN_VALUE &&
+            nowMs - lastShiftMs < shiftCooldownMs
+        ) {
+            return current
+        }
+        pendingGear = next
+        pendingSinceMs = nowMs
+        controlledGear = next
+        if (next > current) upshiftArmed = false else downshiftArmed = false
+        return next
     }
 
     private fun updateShiftArms(rpmFraction: Float) {
@@ -335,9 +498,13 @@ class AutoGearboxController(
         private const val MIN_CONFIDENT_RATIO_SAMPLES = INITIAL_RATIO_SAMPLES
         private const val MAX_RATIO_SAMPLES = 32
         private const val RATIO_ESTIMATE_ALPHA = 0.15f
+        private const val MIN_SAFE_DOWNSHIFT_RPM_FRACTION = 0.70f
         private const val MAX_SAFE_DOWNSHIFT_RPM_FRACTION = 0.97f
+        private const val MAX_FALLBACK_DOWNSHIFT_RPM_FRACTION = 0.70f
+        private const val POST_BOOST_TIMEOUT_MS = 5_000L
 
         fun boostMode(): AutoGearboxController = AutoGearboxController(
+            driverTriggeredBoost = true,
             fullThrottleUpshiftRpmFraction = 1f,
             partialThrottleUpshiftRpmFraction = 0.90f,
             rpmLimitUpshiftFraction = 1f,

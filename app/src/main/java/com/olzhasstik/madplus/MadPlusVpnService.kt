@@ -1277,7 +1277,9 @@ class MadPlusVpnService : VpnService() {
             val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
             val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
             val profileKey = carId?.let { "car-$it" } ?: carClass?.name
-            if (boostEnabledState && boostActive.get()) {
+            val boostRequested = boostEnabledState && boostActive.get()
+            boostGearbox.setBoostActive(boostRequested)
+            if (boostRequested || boostGearbox.shouldContinueAfterBoost()) {
                 boostGearRewriteApplied = TelemetryParser.applyAutoGear(
                     udp.raw,
                     udp.payloadOffset,
@@ -1289,7 +1291,7 @@ class MadPlusVpnService : VpnService() {
                     ratioLearningKey = carId?.let { "car-$it" },
                 )
             } else {
-                boostGearbox.reset()
+                boostGearbox.clearBoostSequence()
             }
         }
         if (isTelemetryCandidate(
@@ -2411,7 +2413,7 @@ class MadPlusVpnService : VpnService() {
         try {
             val buttonOverlay = BoostButtonOverlay(applicationContext) { active ->
                 boostActive.set(active)
-                boostGearbox.reset()
+                boostGearbox.setBoostActive(active && boostEnabledState)
             }
             overlay = buttonOverlay
             buttonOverlay.show(editMode)
@@ -2432,6 +2434,7 @@ class MadPlusVpnService : VpnService() {
 
     private fun hideBoostButton() {
         boostActive.set(false)
+        boostGearbox.setBoostActive(false)
         boostGearbox.reset()
         boostButtonOverlay?.close()
         boostButtonOverlay = null
