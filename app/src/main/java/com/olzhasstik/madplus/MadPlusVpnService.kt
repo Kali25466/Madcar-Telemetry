@@ -1279,20 +1279,16 @@ class MadPlusVpnService : VpnService() {
             val profileKey = carId?.let { "car-$it" } ?: carClass?.name
             val boostRequested = boostEnabledState && boostActive.get()
             boostGearbox.setBoostActive(boostRequested)
-            if (boostRequested || boostGearbox.shouldContinueAfterBoost()) {
-                boostGearRewriteApplied = TelemetryParser.applyAutoGear(
-                    udp.raw,
-                    udp.payloadOffset,
-                    udp.payloadLength,
-                    boostGearbox,
-                    SystemClock.elapsedRealtime(),
-                    profileKey = profileKey,
-                    maximumGearLimit = maximumGearLimit,
-                    ratioLearningKey = carId?.let { "car-$it" },
-                )
-            } else {
-                boostGearbox.clearBoostSequence()
-            }
+            boostGearRewriteApplied = TelemetryParser.applyAutoGear(
+                udp.raw,
+                udp.payloadOffset,
+                udp.payloadLength,
+                boostGearbox,
+                SystemClock.elapsedRealtime(),
+                profileKey = profileKey,
+                maximumGearLimit = maximumGearLimit,
+                ratioLearningKey = carId?.let { "car-$it" },
+            )
         }
         if (isTelemetryCandidate(
                 srcPort = udp.srcPort,

@@ -658,6 +658,30 @@ class TelemetryParserTest {
     }
 
     @Test
+    fun fiveThousandRpmFloorIsAlwaysOnAndHysteresisPreventsRepeatedDownshifts() {
+        val controller = AutoGearboxController.boostMode()
+
+        fun update(gear: Int, rpm: Float, nowMs: Long) = controller.nextGear(
+            gear = gear,
+            rpm = rpm,
+            throttle = 0.5f,
+            brake = 0f,
+            clutch = 0f,
+            steering = 0f,
+            direction = 1,
+            engineRunning = true,
+            changingGear = false,
+            nowMs = nowMs,
+        )
+
+        assertEquals(3, update(4, 5_000f, 1_000))
+        assertEquals(3, update(3, 5_000f, 1_010))
+        assertEquals(3, update(3, 5_499f, 1_020))
+        assertEquals(3, update(3, 5_500f, 1_030))
+        assertEquals(2, update(3, 5_000f, 1_300))
+    }
+
+    @Test
     fun boostGearboxCompletesExitUpshiftAfterBoostIsTurnedOff() {
         val controller = AutoGearboxController.boostMode()
         controller.setBoostActive(true)
