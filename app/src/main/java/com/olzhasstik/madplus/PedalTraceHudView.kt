@@ -116,12 +116,15 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         canvas.drawText("PEDAL TRACE", dp(16f), dp(21f), titlePaint)
         textPaint.color = 0xFF9EADB0.toInt()
         val best = bestTrace
+        val displayedCarClass = carClass
+        val displayedWorldRecordMs = worldRecordMs
         val summary = when {
             trackId == null -> "WAITING FOR TRACK"
-            carClass == null -> "WAITING FOR CAR CLASS"
-            worldRecordMs == null -> "NO CONFIGURED WORLD RECORD"
+            displayedCarClass == null -> "WAITING FOR CAR CLASS"
+            displayedWorldRecordMs == null -> "NO CONFIGURED WORLD RECORD"
             best == null -> "NO MAD+ TRACE AT/ABOVE WR"
-            else -> "${carClass.label} · WR ${formatLap(worldRecordMs)} · MAD+ ${formatLap(best.lapTimeMs)}"
+            else -> "${displayedCarClass.label} · WR ${formatLap(displayedWorldRecordMs)} · " +
+                "MAD+ ${formatLap(best.lapTimeMs)}"
         }
         canvas.drawText(summary, dp(126f), dp(21f), textPaint)
         if (lapProgress.isFinite()) {
