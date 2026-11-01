@@ -23,6 +23,8 @@ internal class PedalTraceHudView(context: Context) : View(context) {
     private val throttleLive = FloatArray(SAMPLE_COUNT) { Float.NaN }
     private val brakeLive = FloatArray(SAMPLE_COUNT) { Float.NaN }
     private var bestTrace: LapTrace? = null
+    private var carClass: CarCatalog.CarClass? = null
+    private var worldRecordMs: Long? = null
     private var trackId: String? = null
     private var progress = Float.NaN
     private var throttle = 0f
@@ -83,6 +85,8 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         this.trackId = trackId
         this.currentLap = currentLap
         this.bestTrace = bestTrace
+        this.carClass = carClass
+        this.worldRecordMs = worldRecordMs
         this.throttle = throttle.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
         this.brake = brake.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
         this.lapProgress = lapProgress?.takeIf { it.isFinite() && it in 0f..1f } ?: Float.NaN
