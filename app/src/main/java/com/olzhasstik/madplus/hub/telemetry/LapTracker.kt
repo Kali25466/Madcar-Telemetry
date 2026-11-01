@@ -90,6 +90,8 @@ class LapTracker(context: Context) {
         private set
     @Volatile var lastLapSeconds: Float? = null
         private set
+    @Volatile var currentLapProgress: Float? = null
+        private set
 
     @Synchronized
     fun projectCurrentTrack(
@@ -340,6 +342,7 @@ class LapTracker(context: Context) {
         val best = sessionBestTimes
         val elapsed = sample.clock - (lapStartClock ?: return)
         val fraction = ((routeDistance - lapStartDistance) / ref.ringLength).coerceIn(0.0, 1.0).toFloat()
+        currentLapProgress = fraction
         lastDeltaSeconds = if (crossedFinish) finishDelta else best?.let {
             elapsed - referenceTime(it, fraction)
         }
@@ -387,6 +390,7 @@ class LapTracker(context: Context) {
 
     private fun beginLap(clock: Float, distance: Double) {
         lapStartClock = clock
+        currentLapProgress = 0f
         lapStartDistance = distance
         furthestDistance = distance
         nextCheckpoint = 1
@@ -538,7 +542,10 @@ class LapTracker(context: Context) {
             (1 until times.size).all { times[it] >= times[it - 1] }
 
     private fun invalidateLap(preserveActiveLap: Boolean = false) {
-        if (!preserveActiveLap) lapStartClock = null
+        if (!preserveActiveLap) {
+            lapStartClock = null
+            currentLapProgress = null
+        }
         lastDeltaSeconds = null
         lastWasPersonalBest = false
         if (!preserveActiveLap) lastCompletedClock = null
@@ -567,6 +574,7 @@ class LapTracker(context: Context) {
         checkpointCrossCount = 0
         completedLapCount = 0
         lastLapSeconds = null
+        currentLapProgress = null
         sessionBestSeconds = null
         sessionBestSectors.fill(Float.NaN)
         recordSectors.fill(Float.NaN)

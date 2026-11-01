@@ -167,6 +167,39 @@ object MadPlusPrefs {
         of(context).edit().putBoolean(MadPlusVpnService.PREF_DELTA_ENABLED, enabled).apply()
     }
 
+    fun pedalTraceEnabled(context: Context): Boolean =
+        of(context).getBoolean(MadPlusVpnService.PREF_PEDAL_TRACE_ENABLED, false)
+
+    fun setPedalTraceEnabled(context: Context, enabled: Boolean) {
+        of(context).edit().putBoolean(MadPlusVpnService.PREF_PEDAL_TRACE_ENABLED, enabled).apply()
+    }
+
+    fun pedalTraceScale(context: Context): Float =
+        of(context).getFloat(MadPlusVpnService.PREF_PEDAL_TRACE_SCALE, 1f).coerceIn(0.45f, 2f)
+
+    fun setPedalTraceScale(context: Context, value: Float) {
+        of(context).edit().putFloat(MadPlusVpnService.PREF_PEDAL_TRACE_SCALE, value.coerceIn(0.45f, 2f)).apply()
+    }
+
+    fun pedalTraceOpacity(context: Context): Float =
+        of(context).getFloat(MadPlusVpnService.PREF_PEDAL_TRACE_OPACITY, 0.9f).coerceIn(0f, 1f)
+
+    fun setPedalTraceOpacity(context: Context, value: Float) {
+        of(context).edit().putFloat(MadPlusVpnService.PREF_PEDAL_TRACE_OPACITY, value.coerceIn(0f, 1f)).apply()
+    }
+
+    fun isPedalTracePlaced(context: Context): Boolean =
+        of(context).getFloat(MadPlusVpnService.PREF_PEDAL_TRACE_X, -1f) >= 0f
+
+    fun resetPedalTraceLayout(context: Context) {
+        of(context).edit()
+            .remove(MadPlusVpnService.PREF_PEDAL_TRACE_X)
+            .remove(MadPlusVpnService.PREF_PEDAL_TRACE_Y)
+            .remove(MadPlusVpnService.PREF_PEDAL_TRACE_SCALE)
+            .remove(MadPlusVpnService.PREF_PEDAL_TRACE_OPACITY)
+            .apply()
+    }
+
     fun hazardEnabled(context: Context): Boolean =
         of(context).getBoolean(MadPlusVpnService.PREF_HAZARD_ENABLED, true)
 
@@ -175,43 +208,6 @@ object MadPlusPrefs {
 
     fun setLeaderboardEnabled(context: Context, enabled: Boolean) {
         of(context).edit().putBoolean(MadPlusVpnService.PREF_LEADERBOARD_ENABLED, enabled).apply()
-    }
-
-    fun boostEnabled(context: Context): Boolean =
-        of(context).getBoolean(MadPlusVpnService.PREF_BOOST_ENABLED, false)
-
-    fun setBoostEnabled(context: Context, enabled: Boolean) {
-        of(context).edit().putBoolean(MadPlusVpnService.PREF_BOOST_ENABLED, enabled).apply()
-    }
-
-    fun boostScale(context: Context): Float =
-        of(context).getFloat(MadPlusVpnService.PREF_BOOST_SCALE, 1f).coerceIn(0.45f, 2f)
-
-    fun setBoostScale(context: Context, value: Float) {
-        of(context).edit()
-            .putFloat(MadPlusVpnService.PREF_BOOST_SCALE, value.coerceIn(0.45f, 2f))
-            .apply()
-    }
-
-    fun boostOpacity(context: Context): Float =
-        of(context).getFloat(MadPlusVpnService.PREF_BOOST_OPACITY, 0.85f).coerceIn(0f, 1f)
-
-    fun setBoostOpacity(context: Context, value: Float) {
-        of(context).edit()
-            .putFloat(MadPlusVpnService.PREF_BOOST_OPACITY, value.coerceIn(0f, 1f))
-            .apply()
-    }
-
-    fun isBoostPlaced(context: Context): Boolean =
-        of(context).getFloat(MadPlusVpnService.PREF_BOOST_X, -1f) >= 0f
-
-    fun resetBoostLayout(context: Context) {
-        of(context).edit()
-            .remove(MadPlusVpnService.PREF_BOOST_X)
-            .remove(MadPlusVpnService.PREF_BOOST_Y)
-            .putFloat(MadPlusVpnService.PREF_BOOST_SCALE, 1f)
-            .putFloat(MadPlusVpnService.PREF_BOOST_OPACITY, 0.85f)
-            .apply()
     }
 
     fun leaderboardScale(context: Context): Float =

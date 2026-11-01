@@ -293,11 +293,14 @@ private fun HubRoot(
     var proximityPlaced by remember { mutableStateOf(MadPlusPrefs.isProximityPlaced(context)) }
     var lapTimerEnabled by remember { mutableStateOf(MadPlusPrefs.lapTimerEnabled(context)) }
     var deltaEnabled by remember { mutableStateOf(MadPlusPrefs.deltaEnabled(context)) }
+    var pedalTraceEnabled by remember { mutableStateOf(MadPlusPrefs.pedalTraceEnabled(context)) }
     var lapTimerScale by remember { mutableStateOf(MadPlusPrefs.lapTimerScale(context)) }
     var lapTimerOpacity by remember { mutableStateOf(MadPlusPrefs.lapTimerOpacity(context)) }
     var lapTimerPlaced by remember { mutableStateOf(MadPlusPrefs.isLapTimerPlaced(context)) }
     var deltaScale by remember { mutableStateOf(MadPlusPrefs.deltaScale(context)) }
     var deltaOpacity by remember { mutableStateOf(MadPlusPrefs.deltaOpacity(context)) }
+    var pedalTraceScale by remember { mutableStateOf(MadPlusPrefs.pedalTraceScale(context)) }
+    var pedalTraceOpacity by remember { mutableStateOf(MadPlusPrefs.pedalTraceOpacity(context)) }
     var hazardEnabled by remember { mutableStateOf(MadPlusPrefs.hazardEnabled(context)) }
     var hazardScale by remember { mutableStateOf(MadPlusPrefs.hazardScale(context)) }
     var hazardOpacity by remember { mutableStateOf(MadPlusPrefs.hazardOpacity(context)) }
@@ -310,9 +313,6 @@ private fun HubRoot(
     var leaderboardScale by remember { mutableStateOf(MadPlusPrefs.leaderboardScale(context)) }
     var leaderboardOpacity by remember { mutableStateOf(MadPlusPrefs.leaderboardOpacity(context)) }
     var leaderboardPlaced by remember { mutableStateOf(MadPlusPrefs.isLeaderboardPlaced(context)) }
-    var boostScale by remember { mutableStateOf(MadPlusPrefs.boostScale(context)) }
-    var boostOpacity by remember { mutableStateOf(MadPlusPrefs.boostOpacity(context)) }
-    var boostPlaced by remember { mutableStateOf(MadPlusPrefs.isBoostPlaced(context)) }
     var selectedTarget by remember { mutableStateOf(OverlayTarget.HUD) }
     var telemetryFolderConfigured by remember {
         mutableStateOf(MadPlusPrefs.telemetryTreeUri(context) != null)
@@ -320,7 +320,6 @@ private fun HubRoot(
     var chamyDataCollectionEnabled by remember {
         mutableStateOf(MadPlusPrefs.chamyDataCollectionEnabled(context))
     }
-    var boostEnabled by remember { mutableStateOf(MadPlusPrefs.boostEnabled(context)) }
     var overlayGranted by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
     
@@ -386,8 +385,7 @@ private fun HubRoot(
             !MadPlusPrefs.proximityEnabled(context) &&
             !MadPlusPrefs.lapTimerEnabled(context) && !MadPlusPrefs.hazardEnabled(context) &&
             !MadPlusPrefs.startLightsEnabled(context) &&
-            !MadPlusPrefs.leaderboardEnabled(context) &&
-            !MadPlusPrefs.boostEnabled(context)) {
+            !MadPlusPrefs.leaderboardEnabled(context)) {
             MadPlusState.hudPermissionMissing = false
             return
         }
@@ -409,7 +407,7 @@ private fun HubRoot(
         }
         if (MadPlusState.sessionActive &&
             (hudEnabled || radarEnabled || proximityEnabled || lapTimerEnabled || hazardEnabled ||
-                startLightsEnabled || leaderboardEnabled || boostEnabled) &&
+                startLightsEnabled || leaderboardEnabled) &&
             !Settings.canDrawOverlays(context)) {
             requestOverlayPermission(MadPlusVpnService.ACTION_OVERLAYS_SYNC)
         }
@@ -437,9 +435,6 @@ private fun HubRoot(
         leaderboardPlaced = MadPlusPrefs.isLeaderboardPlaced(context)
         leaderboardScale = MadPlusPrefs.leaderboardScale(context)
         leaderboardOpacity = MadPlusPrefs.leaderboardOpacity(context)
-        boostPlaced = MadPlusPrefs.isBoostPlaced(context)
-        boostScale = MadPlusPrefs.boostScale(context)
-        boostOpacity = MadPlusPrefs.boostOpacity(context)
     }
 
     val vpnLauncher = rememberLauncherForActivityResult(
@@ -866,9 +861,6 @@ private fun HubRoot(
                         appVersion = remember { context.appVersionName() },
                         telemetryFolderConfigured = telemetryFolderConfigured,
                         chamyDataCollectionEnabled = chamyDataCollectionEnabled,
-                        boostEnabled = boostEnabled,
-                        telemetryRecording = MadPlusState.telemetryRecording,
-                        lastTelemetryExportPath = MadPlusState.lastTelemetryExportPath,
                         onLanguageChange = {
                             language = it
                             MadPlusPrefs.setLanguage(context, it)
@@ -883,17 +875,6 @@ private fun HubRoot(
                         onChamyDataCollectionChange = { enabled ->
                             chamyDataCollectionEnabled = enabled
                             MadPlusPrefs.setChamyDataCollectionEnabled(context, enabled)
-                        },
-                        onBoostEnabledChange = { enabled ->
-                            boostEnabled = enabled
-                            MadPlusPrefs.setBoostEnabled(context, enabled)
-                            applyOverlayPreferences()
-                        },
-                        onTelemetryRecordingChange = { enabled ->
-                            context.sendServiceAction(
-                                if (enabled) MadPlusVpnService.ACTION_RECORD_START
-                                else MadPlusVpnService.ACTION_RECORD_STOP,
-                            )
                         },
                         onDeleteSharedLapTraces = deleteSharedLapTraces,
                         onDeleteSharedSessionLapTimes = deleteSharedSessionLapTimes,
@@ -944,10 +925,10 @@ private fun HubRoot(
                             OverlayTarget.PROXIMITY -> proximityScale
                             OverlayTarget.LAP_TIMER -> lapTimerScale
                             OverlayTarget.DELTA -> deltaScale
+                            OverlayTarget.PEDAL_TRACE -> pedalTraceScale
                             OverlayTarget.HAZARD -> hazardScale
                             OverlayTarget.START_LIGHTS -> startLightsScale
                             OverlayTarget.LEADERBOARD -> leaderboardScale
-                            OverlayTarget.BOOST -> boostScale
                         },
                         opacity = when (selectedTarget) {
                             OverlayTarget.HUD -> hudOpacity
@@ -955,10 +936,10 @@ private fun HubRoot(
                             OverlayTarget.PROXIMITY -> proximityOpacity
                             OverlayTarget.LAP_TIMER -> lapTimerOpacity
                             OverlayTarget.DELTA -> deltaOpacity
+                            OverlayTarget.PEDAL_TRACE -> pedalTraceOpacity
                             OverlayTarget.HAZARD -> hazardOpacity
                             OverlayTarget.START_LIGHTS -> startLightsOpacity
                             OverlayTarget.LEADERBOARD -> leaderboardOpacity
-                            OverlayTarget.BOOST -> boostOpacity
                         },
                         hudPlaced = when (selectedTarget) {
                             OverlayTarget.HUD -> hudPlaced
@@ -966,10 +947,10 @@ private fun HubRoot(
                             OverlayTarget.PROXIMITY -> proximityPlaced
                             OverlayTarget.LAP_TIMER -> lapTimerPlaced
                             OverlayTarget.DELTA -> MadPlusPrefs.isDeltaPlaced(context)
+                            OverlayTarget.PEDAL_TRACE -> MadPlusPrefs.isPedalTracePlaced(context)
                             OverlayTarget.HAZARD -> hazardPlaced
                             OverlayTarget.START_LIGHTS -> startLightsPlaced
                             OverlayTarget.LEADERBOARD -> leaderboardPlaced
-                            OverlayTarget.BOOST -> boostPlaced
                         },
                         selectedTarget = selectedTarget,
                         editing = when (selectedTarget) {
@@ -978,10 +959,10 @@ private fun HubRoot(
                             OverlayTarget.PROXIMITY -> MadPlusState.proximityEditing
                             OverlayTarget.LAP_TIMER -> MadPlusState.lapTimerEditing
                             OverlayTarget.DELTA -> MadPlusState.deltaEditing
+                            OverlayTarget.PEDAL_TRACE -> MadPlusState.pedalTraceEditing
                             OverlayTarget.HAZARD -> MadPlusState.hazardEditing
                             OverlayTarget.START_LIGHTS -> MadPlusState.startLightsEditing
                             OverlayTarget.LEADERBOARD -> MadPlusState.leaderboardEditing
-                            OverlayTarget.BOOST -> MadPlusState.boostEditing
                         },
                         hudEnabled = hudEnabled,
                         radarEnabled = radarEnabled,
@@ -1004,10 +985,10 @@ private fun HubRoot(
                         },
                         lapTimerEnabled = lapTimerEnabled,
                         deltaEnabled = deltaEnabled,
+                        pedalTraceEnabled = pedalTraceEnabled,
                         hazardEnabled = hazardEnabled,
                         startLightsEnabled = startLightsEnabled,
                         leaderboardEnabled = leaderboardEnabled,
-                        boostEnabled = boostEnabled,
                         onTargetChange = { target ->
                             finishPlacement()
                             selectedTarget = target
@@ -1037,6 +1018,11 @@ private fun HubRoot(
                             MadPlusPrefs.setDeltaEnabled(context, enabled)
                             applyOverlayPreferences()
                         },
+                        onPedalTraceEnabledChange = { enabled ->
+                            pedalTraceEnabled = enabled
+                            MadPlusPrefs.setPedalTraceEnabled(context, enabled)
+                            applyOverlayPreferences()
+                        },
                         onHazardEnabledChange = { enabled ->
                             hazardEnabled = enabled
                             MadPlusPrefs.setHazardEnabled(context, enabled)
@@ -1050,11 +1036,6 @@ private fun HubRoot(
                         onLeaderboardEnabledChange = { enabled ->
                             leaderboardEnabled = enabled
                             MadPlusPrefs.setLeaderboardEnabled(context, enabled)
-                            applyOverlayPreferences()
-                        },
-                        onBoostEnabledChange = { enabled ->
-                            boostEnabled = enabled
-                            MadPlusPrefs.setBoostEnabled(context, enabled)
                             applyOverlayPreferences()
                         },
                         overlayPermissionGranted = overlayGranted,
@@ -1076,6 +1057,10 @@ private fun HubRoot(
                                     deltaScale = value
                                     MadPlusPrefs.setDeltaScale(context, value)
                                 }
+                                OverlayTarget.PEDAL_TRACE -> {
+                                    pedalTraceScale = value
+                                    MadPlusPrefs.setPedalTraceScale(context, value)
+                                }
                                 OverlayTarget.HUD -> {
                                     hudScale = value
                                     MadPlusPrefs.setHudScale(context, value)
@@ -1091,10 +1076,6 @@ private fun HubRoot(
                                 OverlayTarget.LEADERBOARD -> {
                                     leaderboardScale = value
                                     MadPlusPrefs.setLeaderboardScale(context, value)
-                                }
-                                OverlayTarget.BOOST -> {
-                                    boostScale = value
-                                    MadPlusPrefs.setBoostScale(context, value)
                                 }
                             }
                             MadPlusVpnService.instance?.requestOverlayAppearanceRefresh()
@@ -1117,6 +1098,10 @@ private fun HubRoot(
                                     deltaOpacity = value
                                     MadPlusPrefs.setDeltaOpacity(context, value)
                                 }
+                                OverlayTarget.PEDAL_TRACE -> {
+                                    pedalTraceOpacity = value
+                                    MadPlusPrefs.setPedalTraceOpacity(context, value)
+                                }
                                 OverlayTarget.HUD -> {
                                     hudOpacity = value
                                     MadPlusPrefs.setHudOpacity(context, value)
@@ -1132,10 +1117,6 @@ private fun HubRoot(
                                 OverlayTarget.LEADERBOARD -> {
                                     leaderboardOpacity = value
                                     MadPlusPrefs.setLeaderboardOpacity(context, value)
-                                }
-                                OverlayTarget.BOOST -> {
-                                    boostOpacity = value
-                                    MadPlusPrefs.setBoostOpacity(context, value)
                                 }
                             }
                             MadPlusVpnService.instance?.requestOverlayAppearanceRefresh()
@@ -1155,15 +1136,11 @@ private fun HubRoot(
                                 OverlayTarget.PROXIMITY -> MadPlusVpnService.ACTION_PROXIMITY_EDIT
                                 OverlayTarget.LAP_TIMER -> MadPlusVpnService.ACTION_LAP_TIMER_EDIT
                                 OverlayTarget.DELTA -> MadPlusVpnService.ACTION_DELTA_EDIT
+                                OverlayTarget.PEDAL_TRACE -> MadPlusVpnService.ACTION_PEDAL_TRACE_EDIT
                                 OverlayTarget.HUD -> MadPlusVpnService.ACTION_OVERLAY_EDIT
                                 OverlayTarget.HAZARD -> MadPlusVpnService.ACTION_HAZARD_EDIT
                                 OverlayTarget.START_LIGHTS -> MadPlusVpnService.ACTION_START_LIGHTS_EDIT
                                 OverlayTarget.LEADERBOARD -> MadPlusVpnService.ACTION_LEADERBOARD_EDIT
-                                OverlayTarget.BOOST -> MadPlusVpnService.ACTION_BOOST_EDIT
-                            }
-                            if (selectedTarget == OverlayTarget.BOOST && !boostEnabled) {
-                                boostEnabled = true
-                                MadPlusPrefs.setBoostEnabled(context, true)
                             }
                             if (Settings.canDrawOverlays(context)) {
                                 overlayGranted = true
@@ -1196,6 +1173,11 @@ private fun HubRoot(
                                     deltaScale = MadPlusPrefs.deltaScale(context)
                                     deltaOpacity = MadPlusPrefs.deltaOpacity(context)
                                 }
+                                OverlayTarget.PEDAL_TRACE -> {
+                                    MadPlusPrefs.resetPedalTraceLayout(context)
+                                    pedalTraceScale = MadPlusPrefs.pedalTraceScale(context)
+                                    pedalTraceOpacity = MadPlusPrefs.pedalTraceOpacity(context)
+                                }
                                 OverlayTarget.HUD -> {
                                     MadPlusPrefs.resetHudLayout(context)
                                     hudScale = MadPlusPrefs.hudScale(context)
@@ -1224,12 +1206,6 @@ private fun HubRoot(
                                     leaderboardScale = MadPlusPrefs.leaderboardScale(context)
                                     leaderboardOpacity = MadPlusPrefs.leaderboardOpacity(context)
                                     leaderboardPlaced = false
-                                }
-                                OverlayTarget.BOOST -> {
-                                    MadPlusPrefs.resetBoostLayout(context)
-                                    boostScale = MadPlusPrefs.boostScale(context)
-                                    boostOpacity = MadPlusPrefs.boostOpacity(context)
-                                    boostPlaced = false
                                 }
                             }
                             MadPlusVpnService.instance?.requestOverlayRefresh()

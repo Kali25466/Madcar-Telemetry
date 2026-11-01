@@ -35,16 +35,11 @@ fun SettingsScreen(
     appVersion: String,
     telemetryFolderConfigured: Boolean,
     chamyDataCollectionEnabled: Boolean,
-    boostEnabled: Boolean,
-    telemetryRecording: Boolean,
-    lastTelemetryExportPath: String?,
     onLanguageChange: (AppLanguage) -> Unit,
     onHudIdChange: (String) -> Unit,
     onOpenHudLayout: () -> Unit,
     onChooseTelemetryFolder: () -> Unit,
     onChamyDataCollectionChange: (Boolean) -> Unit,
-    onBoostEnabledChange: (Boolean) -> Unit,
-    onTelemetryRecordingChange: (Boolean) -> Unit,
     onDeleteSharedLapTraces: () -> Unit,
     onDeleteSharedSessionLapTimes: () -> Unit,
 ) {
@@ -151,73 +146,6 @@ fun SettingsScreen(
                 subtitle = strings.hudLayoutDesc,
                 onClick = onOpenHudLayout,
             )
-        }
-
-        SettingsSection(title = "Gameplay") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Boost button",
-                        color = HubTextPrimary,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        "Show a tap-to-toggle boost control. While active, it uses aggressive short gearing and a corner-exit downshift; the RPM target is a generic heuristic, not car-specific.",
-                        color = HubTextTertiary,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Switch(
-                    checked = boostEnabled,
-                    onCheckedChange = onBoostEnabledChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = HubGreen,
-                        checkedTrackColor = HubGreenDim,
-                    ),
-                )
-            }
-            SectionDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Record boost test log",
-                        color = HubTextPrimary,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    Text(
-                        "Capture JSONL telemetry with speed, throttle, brake, gear, RPM, boost mode, and whether a gear rewrite occurred. Start before driving; stop to save.",
-                        color = HubTextTertiary,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Switch(
-                    checked = telemetryRecording,
-                    onCheckedChange = onTelemetryRecordingChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = HubGreen,
-                        checkedTrackColor = HubGreenDim,
-                    ),
-                )
-            }
-            lastTelemetryExportPath?.let { path ->
-                Text(
-                    "Last log: $path",
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    color = HubTextTertiary,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
         }
 
         SettingsSection(title = strings.storage, subtitle = strings.storageDesc) {

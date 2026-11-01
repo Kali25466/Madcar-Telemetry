@@ -28,13 +28,14 @@ object MadPlusState {
     var lapTimerEditing by mutableStateOf(false)
     var deltaVisible by mutableStateOf(false)
     var deltaEditing by mutableStateOf(false)
+    var pedalTraceVisible by mutableStateOf(false)
+    var pedalTraceEditing by mutableStateOf(false)
     var hazardVisible by mutableStateOf(false)
     var hazardEditing by mutableStateOf(false)
     var startLightsVisible by mutableStateOf(false)
     var startLightsEditing by mutableStateOf(false)
     var leaderboardVisible by mutableStateOf(false)
     var leaderboardEditing by mutableStateOf(false)
-    var boostEditing by mutableStateOf(false)
 
     /** Overlay penceresindeki ayar dugmesine basilinca artar; yerlesim ekrani sag karti acar. */
     var overlayTuneRequest by mutableStateOf(0)

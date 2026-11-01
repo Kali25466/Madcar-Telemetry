@@ -73,7 +73,7 @@ import kotlin.math.roundToInt
 
 enum class OverlayTarget(val label: String) {
     HUD("HUD"), RADAR("Radar"), PROXIMITY("Proximity arrows"), LAP_TIMER("Lap timer"), DELTA("CMRT delta"),
-    LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights"), BOOST("Boost button")
+    PEDAL_TRACE("Pedal trace"), LEADERBOARD("Leaderboard"), HAZARD("Hazards"), START_LIGHTS("Start Lights")
 }
 
 @Composable
@@ -95,20 +95,20 @@ fun HudLayoutScreen(
     onProximityRedDistanceChange: (Float) -> Unit,
     lapTimerEnabled: Boolean,
     deltaEnabled: Boolean,
+    pedalTraceEnabled: Boolean,
     hazardEnabled: Boolean,
     startLightsEnabled: Boolean,
     leaderboardEnabled: Boolean,
-    boostEnabled: Boolean,
     onTargetChange: (OverlayTarget) -> Unit,
     onHudEnabledChange: (Boolean) -> Unit,
     onRadarEnabledChange: (Boolean) -> Unit,
     onProximityEnabledChange: (Boolean) -> Unit,
     onLapTimerEnabledChange: (Boolean) -> Unit,
     onDeltaEnabledChange: (Boolean) -> Unit,
+    onPedalTraceEnabledChange: (Boolean) -> Unit,
     onHazardEnabledChange: (Boolean) -> Unit,
     onStartLightsEnabledChange: (Boolean) -> Unit,
     onLeaderboardEnabledChange: (Boolean) -> Unit,
-    onBoostEnabledChange: (Boolean) -> Unit,
     overlayPermissionGranted: Boolean,
     onScaleChange: (Float) -> Unit,
     onOpacityChange: (Float) -> Unit,
@@ -130,10 +130,10 @@ fun HudLayoutScreen(
         OverlayTarget.PROXIMITY -> proximityEnabled
         OverlayTarget.LAP_TIMER -> lapTimerEnabled
         OverlayTarget.DELTA -> deltaEnabled
+        OverlayTarget.PEDAL_TRACE -> pedalTraceEnabled
         OverlayTarget.HAZARD -> hazardEnabled
         OverlayTarget.START_LIGHTS -> startLightsEnabled
         OverlayTarget.LEADERBOARD -> leaderboardEnabled
-        OverlayTarget.BOOST -> boostEnabled
     }
 
 
@@ -149,10 +149,10 @@ fun HudLayoutScreen(
         Triple(OverlayTarget.PROXIMITY, proximityEnabled, onProximityEnabledChange),
         Triple(OverlayTarget.LAP_TIMER, lapTimerEnabled, onLapTimerEnabledChange),
         Triple(OverlayTarget.DELTA, deltaEnabled, onDeltaEnabledChange),
+        Triple(OverlayTarget.PEDAL_TRACE, pedalTraceEnabled, onPedalTraceEnabledChange),
         Triple(OverlayTarget.HAZARD, hazardEnabled, onHazardEnabledChange),
         Triple(OverlayTarget.START_LIGHTS, startLightsEnabled, onStartLightsEnabledChange),
         Triple(OverlayTarget.LEADERBOARD, leaderboardEnabled, onLeaderboardEnabledChange),
-        Triple(OverlayTarget.BOOST, boostEnabled, onBoostEnabledChange),
     ).filter { it.first != OverlayTarget.LEADERBOARD || MadPlusVpnService.FEATURE_HUD_LEADERBOARD }
 
     // Tam ekran yatay sahne: oyun goruntusu arkada. Overlay pencereleri ekranin gercek koordinatlarinda
@@ -411,14 +411,6 @@ private fun TargetOptions(
             style = MaterialTheme.typography.bodySmall,
         )
     }
-    if (selectedTarget == OverlayTarget.BOOST) {
-        Text(
-            "Tap the button during a session to toggle boost. It only applies with forward motion, " +
-                "at least 75% throttle, and no significant braking.",
-            color = HubTextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
         if (selectedTarget == OverlayTarget.RADAR) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                 .background(HubSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,6 +469,28 @@ private fun TargetOptions(
                     fontWeight = FontWeight.SemiBold)
                 Text("Shows only the live delta value using the CMRT Archivo font.",
                     color = HubTextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+
+            if (selectedTarget == OverlayTarget.PEDAL_TRACE) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(HubSurface).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Live trace against your fastest saved Mad+ lap at or above the configured " +
+                            "world-record time for the detected car class and track.",
+                        color = HubTextPrimary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Throttle is green, brake is red. The vertical marker follows lap distance; " +
+                            "save a complete Mad+ lap to create a reference; no other track or class is used.",
+                        color = HubTextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
 
         }

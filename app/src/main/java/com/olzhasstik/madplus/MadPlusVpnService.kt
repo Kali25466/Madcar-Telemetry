@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.provider.Settings
-import com.olzhasstik.madplus.overlay.BoostButtonOverlay
 import com.olzhasstik.madplus.overlay.OverlayWindow
 import com.olzhasstik.madplus.radar.RadarTracker
 import com.olzhasstik.madplus.hub.state.LiveRaceBoard
@@ -39,8 +38,6 @@ import com.olzhasstik.madplus.net.PhotonLatencyTracker
 import com.olzhasstik.madplus.net.TcpRelay
 import com.olzhasstik.madplus.net.TcpSegment
 import com.olzhasstik.madplus.net.TelemetryParser
-import com.olzhasstik.madplus.net.AutoGearboxController
-import com.olzhasstik.madplus.net.GearboxCapabilityStore
 import com.olzhasstik.madplus.net.PhotonClassificationParser
 import com.olzhasstik.madplus.net.UdpDatagram
 import com.olzhasstik.madplus.radar.RadarTelemetryRing
@@ -101,10 +98,10 @@ class MadPlusVpnService : VpnService() {
         const val ACTION_PROXIMITY_EDIT = "com.olzhasstik.madplus.PROXIMITY_EDIT"
         const val ACTION_LAP_TIMER_EDIT = "com.olzhasstik.madplus.LAP_TIMER_EDIT"
         const val ACTION_DELTA_EDIT = "com.olzhasstik.madplus.DELTA_EDIT"
+        const val ACTION_PEDAL_TRACE_EDIT = "com.olzhasstik.madplus.PEDAL_TRACE_EDIT"
         const val ACTION_HAZARD_EDIT = "com.olzhasstik.madplus.HAZARD_EDIT"
         const val ACTION_START_LIGHTS_EDIT = "com.olzhasstik.madplus.START_LIGHTS_EDIT"
         const val ACTION_LEADERBOARD_EDIT = "com.olzhasstik.madplus.LEADERBOARD_EDIT"
-        const val ACTION_BOOST_EDIT = "com.olzhasstik.madplus.BOOST_EDIT"
         const val ACTION_LAYOUT_FINISH = "com.olzhasstik.madplus.LAYOUT_FINISH"
         const val PREF_HUD_ENABLED = "hud_enabled"
         const val PREF_RADAR_ENABLED = "radar_enabled"
@@ -126,10 +123,15 @@ class MadPlusVpnService : VpnService() {
         const val PREF_LAP_TIMER_SCALE = "lap_timer_scale"
         const val PREF_LAP_TIMER_OPACITY = "lap_timer_opacity"
         const val PREF_DELTA_ENABLED = "cmrt_delta_enabled"
+        const val PREF_PEDAL_TRACE_ENABLED = "pedal_trace_enabled"
         const val PREF_DELTA_X = "cmrt_delta_pos_x"
         const val PREF_DELTA_Y = "cmrt_delta_pos_y"
         const val PREF_DELTA_SCALE = "cmrt_delta_scale"
         const val PREF_DELTA_OPACITY = "cmrt_delta_opacity"
+        const val PREF_PEDAL_TRACE_X = "pedal_trace_pos_x"
+        const val PREF_PEDAL_TRACE_Y = "pedal_trace_pos_y"
+        const val PREF_PEDAL_TRACE_SCALE = "pedal_trace_scale"
+        const val PREF_PEDAL_TRACE_OPACITY = "pedal_trace_opacity"
         const val PREF_HAZARD_ENABLED = "hazard_hud_enabled"
         const val PREF_HAZARD_X = "hazard_hud_pos_x"
         const val PREF_HAZARD_Y = "hazard_hud_pos_y"
@@ -193,11 +195,6 @@ class MadPlusVpnService : VpnService() {
         const val PREF_LEADERBOARD_Y = "leaderboard_pos_y"
         const val PREF_LEADERBOARD_SCALE = "leaderboard_scale"
         const val PREF_LEADERBOARD_OPACITY = "leaderboard_opacity"
-        const val PREF_BOOST_ENABLED = "boost_button_enabled"
-        const val PREF_BOOST_X = "boost_button_pos_x"
-        const val PREF_BOOST_Y = "boost_button_pos_y"
-        const val PREF_BOOST_SCALE = "boost_button_scale"
-        const val PREF_BOOST_OPACITY = "boost_button_opacity"
 
         
         const val ACTION_OVERLAY_EDIT = "com.olzhasstik.madplus.OVERLAY_EDIT"
@@ -286,20 +283,20 @@ class MadPlusVpnService : VpnService() {
     @Volatile private var proximityEnabledState = false
     @Volatile private var lapTimerEnabledState = true
     @Volatile private var deltaEnabledState = false
+    @Volatile private var pedalTraceEnabledState = false
     @Volatile private var hazardEnabledState = true
     @Volatile private var startLightsEnabledState = true
     @Volatile private var leaderboardEnabledState = false
-    @Volatile private var boostEnabledState = false
     private val featureSettingsListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == PREF_HUD_ENABLED || key == PREF_RADAR_ENABLED ||
                 key == PREF_PROXIMITY_ENABLED ||
                 key == PREF_LAP_TIMER_ENABLED || key == PREF_DELTA_ENABLED ||
+                key == PREF_PEDAL_TRACE_ENABLED ||
                 key == PREF_HAZARD_ENABLED || key == PREF_START_LIGHTS_ENABLED ||
-                key == PREF_LEADERBOARD_ENABLED || key == PREF_BOOST_ENABLED
+                key == PREF_LEADERBOARD_ENABLED
             ) {
                 refreshFeatureSettings()
-                if (key == PREF_BOOST_ENABLED) mainHandler.post { syncOverlays() }
             }
             if (key == PREF_CHAMY_DATA_COLLECTION && running) {
                 if (settings.getBoolean(PREF_CHAMY_DATA_COLLECTION, false)) {
@@ -343,6 +340,12 @@ class MadPlusVpnService : VpnService() {
     private var lapTimerView: LapTimerView? = null
     private var deltaWindow: OverlayWindow? = null
     private var deltaView: CmrtDeltaView? = null
+    private var pedalTraceWindow: OverlayWindow? = null
+    private var pedalTraceView: PedalTraceHudView? = null
+    private var pedalTraceLookupKey: String? = null
+    private var pedalTraceDelayedRefreshLapCount = -1
+    @Volatile private var pedalTraceBestTrace: com.olzhasstik.madplus.hub.data.LapTrace? = null
+    @Volatile private var pedalTraceWorldRecordMs: Long? = null
     private var hazardWindow: OverlayWindow? = null
     private var hazardView: HazardHudView? = null
     // Community (custom) replacements for the lap timer, delta and flag overlays.
@@ -377,9 +380,6 @@ class MadPlusVpnService : VpnService() {
     }
     @Volatile private var leaderboardWindow: OverlayWindow? = null
     private var leaderboardView: LeaderboardView? = null
-    @Volatile private var boostButtonOverlay: BoostButtonOverlay? = null
-    @Volatile private var boostButtonEditing = false
-    private val boostActive = AtomicBoolean(false)
     @Volatile private var classification = emptyList<PhotonClassificationParser.Entry>()
     
     
@@ -428,6 +428,29 @@ class MadPlusVpnService : VpnService() {
                 deltaWindow?.editing == true,
             )
             mainHandler.postDelayed(this, 50L)
+        }
+    }
+    private val pedalTraceUiTicker = object : Runnable {
+        override fun run() {
+            val view = pedalTraceView ?: return
+            val trackId = lapTracker.currentTrackId
+            val lapCount = lapTracker.completedLapCount
+            val carClass = com.olzhasstik.madplus.hub.data.CarCatalog
+                .find(PhotonPlayerTracker.shared.localCarId)?.carClass
+            requestBestPedalTrace(trackId, carClass, lapCount)
+            val fresh = lastLapTelemetryMs >= 0L &&
+                SystemClock.elapsedRealtime() - lastLapTelemetryMs <= 1_000L
+            view.update(
+                trackId,
+                if (fresh) lapTracker.currentLapProgress else null,
+                uiThrottle ?: 0f,
+                uiBrake ?: 0f,
+                pedalTraceBestTrace?.takeIf { it.trackId == trackId },
+                carClass,
+                pedalTraceWorldRecordMs,
+                lapCount,
+            )
+            mainHandler.postDelayed(this, 33L)
         }
     }
     /** Drives every community overlay that replaces the lap timer, delta or flag HUD. */
@@ -644,8 +667,6 @@ class MadPlusVpnService : VpnService() {
     private var lastPostedUiPing = Int.MIN_VALUE
     private var lastPostedUiGear: String? = null
 
-    private val boostGearbox = AutoGearboxController.boostMode()
-
     private val networkThreadFactory = ThreadFactory { runnable ->
     Thread(runnable, "MadPlus-Network").apply {
         isDaemon = true
@@ -653,6 +674,9 @@ class MadPlusVpnService : VpnService() {
     }
     private val lapPersistenceExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MadPlus-LapPersistence").apply { isDaemon = true }
+    }
+    private val pedalTraceLookupExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "MadPlus-PedalTraceLookup").apply { isDaemon = true }
     }
 
     private val carReport by lazy { com.olzhasstik.madplus.carreport.CarReportController(applicationContext) }
@@ -681,9 +705,9 @@ class MadPlusVpnService : VpnService() {
             ACTION_PROXIMITY_EDIT,
             ACTION_LAP_TIMER_EDIT,
             ACTION_DELTA_EDIT,
+            ACTION_PEDAL_TRACE_EDIT,
             ACTION_HAZARD_EDIT,
-            ACTION_LEADERBOARD_EDIT,
-            ACTION_BOOST_EDIT -> true
+            ACTION_LEADERBOARD_EDIT -> true
             else -> false
         }
         if (editingOtherOverlay) {
@@ -701,32 +725,6 @@ class MadPlusVpnService : VpnService() {
                 startTelemetryLogging()
                 return START_STICKY
             }
-            ACTION_BOOST_EDIT -> {
-                if (running) {
-                    setHudEditing(false)
-                    setRadarEditing(false)
-                    setProximityEditing(false)
-                    setLapTimerEditing(false)
-                    setDeltaEditing(false)
-                    setHazardEditing(false)
-                    setLeaderboardEditing(false)
-                } else {
-                    hideOverlay()
-                    hideRadar()
-                    hideProximity()
-                    hideLapTimer()
-                    hideDelta()
-                    hideHazardHud()
-                    hideStartLightsHud()
-                    hideLeaderboard()
-                }
-                if (!boostEnabled()) {
-                    settings.edit().putBoolean(PREF_BOOST_ENABLED, true).apply()
-                    refreshFeatureSettings()
-                }
-                showBoostButton(editMode = true)
-                return START_STICKY
-            }
             ACTION_RECORD_STOP -> {
                 stopTelemetryLogging()
                 return START_STICKY
@@ -740,6 +738,7 @@ class MadPlusVpnService : VpnService() {
                 if (running) setProximityEditing(false) else hideProximity()
                 if (running) setLapTimerEditing(false) else hideLapTimer()
                 if (running) setDeltaEditing(false) else hideDelta()
+                if (running) setPedalTraceEditing(false) else hidePedalTrace()
                 if (running) setHazardEditing(false) else hideHazardHud()
                 if (running) setLeaderboardEditing(false) else hideLeaderboard()
                 if (hudEnabled()) showOverlay(editMode = true)
@@ -750,6 +749,7 @@ class MadPlusVpnService : VpnService() {
                 if (running) setProximityEditing(false) else hideProximity()
                 if (running) setLapTimerEditing(false) else hideLapTimer()
                 if (running) setDeltaEditing(false) else hideDelta()
+                if (running) setPedalTraceEditing(false) else hidePedalTrace()
                 if (running) setHazardEditing(false) else hideHazardHud()
                 if (running) setLeaderboardEditing(false) else hideLeaderboard()
                 if (radarEnabled()) showRadar(editMode = true)
@@ -762,6 +762,7 @@ class MadPlusVpnService : VpnService() {
                     setProximityEditing(false)
                     setLapTimerEditing(false)
                     setDeltaEditing(false)
+                    setPedalTraceEditing(false)
                     setHazardEditing(false)
                     setLeaderboardEditing(false)
                 } else {
@@ -770,6 +771,8 @@ class MadPlusVpnService : VpnService() {
                     hideProximity()
                     hideLapTimer()
                     hideDelta()
+                    hidePedalTrace()
+                    hidePedalTrace()
                     hideHazardHud()
                     hideLeaderboard()
                 }
@@ -782,6 +785,7 @@ class MadPlusVpnService : VpnService() {
                     setRadarEditing(false)
                     setProximityEditing(false)
                     setDeltaEditing(false)
+                    setPedalTraceEditing(false)
                     setHazardEditing(false)
                     setLeaderboardEditing(false)
                 } else {
@@ -789,6 +793,7 @@ class MadPlusVpnService : VpnService() {
                     hideRadar()
                     hideProximity()
                     hideDelta()
+                    hidePedalTrace()
                     hideHazardHud()
                     hideLeaderboard()
                 }
@@ -801,6 +806,7 @@ class MadPlusVpnService : VpnService() {
                     setRadarEditing(false)
                     setProximityEditing(false)
                     setLapTimerEditing(false)
+                    setPedalTraceEditing(false)
                     setHazardEditing(false)
                     setLeaderboardEditing(false)
                 } else {
@@ -808,10 +814,34 @@ class MadPlusVpnService : VpnService() {
                     hideRadar()
                     hideProximity()
                     hideLapTimer()
+                    hidePedalTrace()
                     hideHazardHud()
                     hideLeaderboard()
                 }
                 if (deltaEnabled()) showDelta(editMode = true)
+                return START_STICKY
+            }
+            ACTION_PEDAL_TRACE_EDIT -> {
+                if (running) {
+                    setHudEditing(false)
+                    setRadarEditing(false)
+                    setProximityEditing(false)
+                    setLapTimerEditing(false)
+                    setDeltaEditing(false)
+                    setPedalTraceEditing(false)
+                    setHazardEditing(false)
+                    setLeaderboardEditing(false)
+                } else {
+                    hideOverlay()
+                    hideRadar()
+                    hideProximity()
+                    hideLapTimer()
+                    hideDelta()
+                    hidePedalTrace()
+                    hideHazardHud()
+                    hideLeaderboard()
+                }
+                if (pedalTraceEnabled()) showPedalTrace(editMode = true)
                 return START_STICKY
             }
             ACTION_HAZARD_EDIT -> {
@@ -820,6 +850,8 @@ class MadPlusVpnService : VpnService() {
                     setRadarEditing(false)
                     setProximityEditing(false)
                     setLapTimerEditing(false)
+                    setDeltaEditing(false)
+                    setPedalTraceEditing(false)
                     setLeaderboardEditing(false)
                 } else {
                     hideOverlay()
@@ -827,6 +859,8 @@ class MadPlusVpnService : VpnService() {
                     hideProximity()
                     hideLapTimer()
                     hideDelta()
+                    hidePedalTrace()
+                    hideHazardHud()
                     hideLeaderboard()
                 }
                 val state = FlagStateBus.current()
@@ -843,6 +877,7 @@ class MadPlusVpnService : VpnService() {
                     setProximityEditing(false)
                     setLapTimerEditing(false)
                     setDeltaEditing(false)
+                    setPedalTraceEditing(false)
                     setHazardEditing(false)
                     setLeaderboardEditing(false)
                 } else {
@@ -851,6 +886,7 @@ class MadPlusVpnService : VpnService() {
                     hideProximity()
                     hideLapTimer()
                     hideDelta()
+                    hidePedalTrace()
                     hideHazardHud()
                     hideLeaderboard()
                     hideStartLightsHud()
@@ -867,6 +903,7 @@ class MadPlusVpnService : VpnService() {
                     setProximityEditing(false)
                     setLapTimerEditing(false)
                     setDeltaEditing(false)
+                    setPedalTraceEditing(false)
                     setHazardEditing(false)
                 } else {
                     hideOverlay()
@@ -874,6 +911,7 @@ class MadPlusVpnService : VpnService() {
                     hideProximity()
                     hideLapTimer()
                     hideDelta()
+                    hidePedalTrace()
                     hideHazardHud()
                     hideStartLightsHud()
                     hideLeaderboard()
@@ -1029,7 +1067,6 @@ class MadPlusVpnService : VpnService() {
         hideProximity()
         hideLapTimer()
         hideDelta()
-        hideBoostButton()
         
         
         hideLeaderboard()
@@ -1106,14 +1143,7 @@ class MadPlusVpnService : VpnService() {
                 if (!UdpDatagram.parseInto(packetView, udpView)) continue
                 val udp = udpView
 
-                val originalGear = if (
-                    telemetryRecorder != null && TelemetryParser.isMadcarPort(udp.dstPort)
-                ) {
-                    readOutboundGear(udp)
-                } else {
-                    null
-                }
-                val boostGearRewriteApplied = relayUdpOut(packetView, udp, output)
+                relayUdpOut(packetView, udp, output)
                 
                 
                 enqueueUdpObservation(
@@ -1123,9 +1153,6 @@ class MadPlusVpnService : VpnService() {
                     srcPort = udp.srcPort,
                     dstPort = udp.dstPort,
                     localOutbound = true,
-                    boostModeActiveAtCapture = boostEnabledState && boostActive.get(),
-                    boostGearRewriteAppliedAtCapture = boostGearRewriteApplied,
-                    originalGear = originalGear,
                 )
                 cleanupIdleUdpSessions(System.nanoTime())
             }
@@ -1168,9 +1195,6 @@ class MadPlusVpnService : VpnService() {
         dstPort: Int,
         localOutbound: Boolean,
         isMadcarFlow: Boolean = false,
-        boostModeActiveAtCapture: Boolean? = null,
-        boostGearRewriteAppliedAtCapture: Boolean? = null,
-        originalGear: Int? = null,
     ) {
         if (!running || length <= 0) return
         val inspectChat = hazardEnabled() || startLightsEnabled()
@@ -1235,9 +1259,6 @@ class MadPlusVpnService : VpnService() {
                                 }
                             },
                             onTelemetry = ::handlePrimitiveTelemetry,
-                            boostModeActive = boostModeActiveAtCapture,
-                            boostGearRewriteApplied = boostGearRewriteAppliedAtCapture,
-                            originalGear = originalGear,
                         )
                     }
                 }
@@ -1247,49 +1268,8 @@ class MadPlusVpnService : VpnService() {
         }
     }
 
-    private fun readOutboundGear(udp: UdpDatagram.View): Int? {
-        var gear: Int? = null
-        TelemetryParser.forEachTelemetry(
-            payload = udp.raw,
-            payloadOffset = udp.payloadOffset,
-            payloadLength = udp.payloadLength,
-            dstPort = udp.dstPort,
-            srcPort = udp.srcPort,
-            localOutbound = true,
-            onTelemetry = { telemetry ->
-                if (telemetry.isLocalPlayer) {
-                    gear = telemetry.gear
-                }
-            },
-        )
-        return gear
-    }
-
-    private fun relayUdpOut(
-        packet: IPv4Packet.View,
-        udp: UdpDatagram.View,
-        output: FileOutputStream,
-    ): Boolean {
-        val session = getOrCreateUdpSession(packet, udp, output) ?: return false
-        var boostGearRewriteApplied = false
-        if (TelemetryParser.isMadcarPort(udp.dstPort)) {
-            val carId = PhotonPlayerTracker.shared.localCarId
-            val carClass = com.olzhasstik.madplus.hub.data.CarCatalog.find(carId)?.carClass
-            val maximumGearLimit = GearboxCapabilityStore.maximumGearForCar(carId)
-            val profileKey = carId?.let { "car-$it" } ?: carClass?.name
-            val boostRequested = boostEnabledState && boostActive.get()
-            boostGearbox.setBoostActive(boostRequested)
-            boostGearRewriteApplied = TelemetryParser.applyAutoGear(
-                udp.raw,
-                udp.payloadOffset,
-                udp.payloadLength,
-                boostGearbox,
-                SystemClock.elapsedRealtime(),
-                profileKey = profileKey,
-                maximumGearLimit = maximumGearLimit,
-                ratioLearningKey = carId?.let { "car-$it" },
-            )
-        }
+    private fun relayUdpOut(packet: IPv4Packet.View, udp: UdpDatagram.View, output: FileOutputStream) {
+        val session = getOrCreateUdpSession(packet, udp, output) ?: return
         if (isTelemetryCandidate(
                 srcPort = udp.srcPort,
                 dstPort = udp.dstPort,
@@ -1316,7 +1296,6 @@ class MadPlusVpnService : VpnService() {
         } catch (e: Exception) {
             Log.w(TAG, "udp gonderim hatasi (${IPv4Packet.addressToString(packet.dstIp)}:${udp.dstPort}): ${e.message}")
         }
-        return boostGearRewriteApplied
     }
 
     private fun getOrCreateUdpSession(
@@ -1324,6 +1303,7 @@ class MadPlusVpnService : VpnService() {
         udp: UdpDatagram.View,
         output: FileOutputStream,
     ): UdpSession? {
+        // udp is reused by the TUN reader; never dereference it in the async receiver.
         val localPort = udp.srcPort
         val existing = udpSessions[localPort]
         if (existing != null && existing.remoteIp == packet.dstIp &&
@@ -1386,7 +1366,6 @@ class MadPlusVpnService : VpnService() {
                     }
                     continue
                 }
-
                 val nowNanos = System.nanoTime()
                 session.lastActivityNanos = nowNanos
                 val replyLength = IPv4Packet.writeUdpReply(
@@ -1427,15 +1406,6 @@ class MadPlusVpnService : VpnService() {
             udpSessions.remove(localPort, session)
             runCatching { session.socket.close() }
         }
-    }
-
-    private fun readFloatLE(data: ByteArray, offset: Int, endExclusive: Int): Float? {
-        if (offset < 0 || offset + 4 > endExclusive) return null
-        val bits = (data[offset].toInt() and 0xFF) or
-            ((data[offset + 1].toInt() and 0xFF) shl 8) or
-            ((data[offset + 2].toInt() and 0xFF) shl 16) or
-            ((data[offset + 3].toInt() and 0xFF) shl 24)
-        return Float.fromBits(bits)
     }
 
     private fun cleanupIdleUdpSessions(nowNanos: Long) {
@@ -1483,9 +1453,6 @@ class MadPlusVpnService : VpnService() {
         isLocalPlayer: Boolean,
         senderTimeMs: Long,
         senderSessionId: Long,
-        boostModeActive: Boolean?,
-        boostGearRewriteApplied: Boolean?,
-        originalGear: Int?,
     ) {
         if (!running) return
         val nowMs = SystemClock.elapsedRealtime()
@@ -1530,9 +1497,6 @@ class MadPlusVpnService : VpnService() {
                 isLocalPlayer = isLocalPlayer,
                 senderTimeMs = senderTimeMs.takeIf { isLocalPlayer },
                 senderSessionId = senderSessionId.takeIf { isLocalPlayer },
-                boostModeActive = boostModeActive.takeIf { isLocalPlayer },
-                boostGearRewriteApplied = boostGearRewriteApplied.takeIf { isLocalPlayer },
-                originalGear = originalGear.takeIf { isLocalPlayer },
             )
             recorder?.enqueue(telemetry)
             if (isLocalPlayer) chamyRecorder?.enqueue(telemetry)
@@ -2014,10 +1978,11 @@ class MadPlusVpnService : VpnService() {
 
     private fun deltaEnabled(): Boolean = deltaEnabledState
 
+    private fun pedalTraceEnabled(): Boolean = pedalTraceEnabledState
+
     private fun leaderboardEnabled(): Boolean = FEATURE_HUD_LEADERBOARD && leaderboardEnabledState
 
     private fun startLightsEnabled(): Boolean = startLightsEnabledState
-    private fun boostEnabled(): Boolean = boostEnabledState
 
     private fun refreshFeatureSettings() {
         hudEnabledState = settings.getBoolean(PREF_HUD_ENABLED, true)
@@ -2025,10 +1990,10 @@ class MadPlusVpnService : VpnService() {
         proximityEnabledState = settings.getBoolean(PREF_PROXIMITY_ENABLED, false)
         lapTimerEnabledState = settings.getBoolean(PREF_LAP_TIMER_ENABLED, true)
         deltaEnabledState = settings.getBoolean(PREF_DELTA_ENABLED, false)
+        pedalTraceEnabledState = settings.getBoolean(PREF_PEDAL_TRACE_ENABLED, false)
         hazardEnabledState = settings.getBoolean(PREF_HAZARD_ENABLED, true)
         startLightsEnabledState = settings.getBoolean(PREF_START_LIGHTS_ENABLED, true)
         leaderboardEnabledState = settings.getBoolean(PREF_LEADERBOARD_ENABLED, false)
-        boostEnabledState = settings.getBoolean(PREF_BOOST_ENABLED, false)
     }
 
     private fun showOverlay(editMode: Boolean) {
@@ -2335,6 +2300,153 @@ class MadPlusVpnService : VpnService() {
         MadPlusState.deltaEditing = false
     }
 
+    private fun showPedalTrace(editMode: Boolean) {
+        if (!Settings.canDrawOverlays(this)) {
+            MadPlusState.hudPermissionMissing = true
+            return
+        }
+        if (pedalTraceWindow != null) {
+            setPedalTraceEditing(editMode)
+            pedalTraceWindow?.refresh()
+            return
+        }
+        try {
+            val width = PedalTraceHudView.DESIGN_WIDTH
+            val height = PedalTraceHudView.DESIGN_HEIGHT
+            val root = FrameLayout(this).apply { isFocusable = false }
+            val content = FrameLayout(this)
+            val view = PedalTraceHudView(this)
+            content.addView(view, FrameLayout.LayoutParams(width, height))
+            root.addView(content, FrameLayout.LayoutParams(width, height))
+            val window = OverlayWindow(
+                this,
+                root,
+                content,
+                width,
+                height,
+                1f,
+                OverlayWindow.Keys(
+                    PREF_PEDAL_TRACE_X,
+                    PREF_PEDAL_TRACE_Y,
+                    PREF_PEDAL_TRACE_SCALE,
+                    PREF_PEDAL_TRACE_OPACITY,
+                ),
+                editMode,
+                defaultX = 0.30f,
+                defaultY = 0.76f,
+                defaultOpacity = 0.9f,
+            )
+            window.show()
+            pedalTraceWindow = window
+            pedalTraceView = view
+            pedalTraceLookupKey = null
+            pedalTraceDelayedRefreshLapCount = -1
+            pedalTraceBestTrace = null
+            pedalTraceWorldRecordMs = null
+            MadPlusState.pedalTraceVisible = true
+            MadPlusState.pedalTraceEditing = editMode
+            MadPlusState.hudPermissionMissing = false
+            mainHandler.removeCallbacks(pedalTraceUiTicker)
+            mainHandler.post(pedalTraceUiTicker)
+        } catch (error: Exception) {
+            hidePedalTrace()
+            Log.e(TAG, "Pedal trace overlay could not be shown", error)
+            MadPlusState.hudPermissionMissing = true
+        }
+    }
+
+    private fun setPedalTraceEditing(editMode: Boolean) {
+        pedalTraceWindow?.setEditing(editMode)
+        MadPlusState.pedalTraceEditing = editMode && pedalTraceWindow != null
+    }
+
+    private fun hidePedalTrace() {
+        mainHandler.removeCallbacks(pedalTraceUiTicker)
+        pedalTraceWindow?.close()
+        pedalTraceWindow = null
+        pedalTraceView = null
+        pedalTraceLookupKey = null
+        pedalTraceDelayedRefreshLapCount = -1
+        pedalTraceBestTrace = null
+        pedalTraceWorldRecordMs = null
+        MadPlusState.pedalTraceVisible = false
+        MadPlusState.pedalTraceEditing = false
+    }
+
+    private fun requestBestPedalTrace(
+        trackId: String?,
+        carClass: com.olzhasstik.madplus.hub.data.CarCatalog.CarClass?,
+        lapCount: Int,
+    ) {
+        val key = "${trackId.orEmpty()}|${carClass?.name ?: "unknown"}|$lapCount"
+        if (key == pedalTraceLookupKey) return
+        pedalTraceLookupKey = key
+        pedalTraceBestTrace = null
+        pedalTraceWorldRecordMs = null
+        if (lapCount > 0 && lapCount > pedalTraceDelayedRefreshLapCount) {
+            pedalTraceDelayedRefreshLapCount = lapCount
+            mainHandler.postDelayed({
+                if (pedalTraceView != null && pedalTraceLookupKey == key &&
+                    lapTracker.currentTrackId == trackId &&
+                    lapTracker.completedLapCount == lapCount
+                ) {
+                    pedalTraceLookupKey = null
+                    requestBestPedalTrace(trackId, carClass, lapCount)
+                }
+            }, 2_500L)
+        }
+        if (trackId == null || carClass == null) return
+        try {
+            pedalTraceLookupExecutor.execute {
+                try {
+                    val records = com.olzhasstik.madplus.leagues.WorldRecords.cached()
+                        ?: kotlinx.coroutines.runBlocking {
+                            com.olzhasstik.madplus.leagues.WorldRecords.load(applicationContext)
+                        }
+                    val recordMs = records[trackId]
+                        ?.firstOrNull { it.carClass == carClass }
+                        ?.let(::worldRecordTimeMs)
+                    val best = recordMs?.let {
+                        com.olzhasstik.madplus.hub.data.bestPedalTraceAtOrSlowerThanRecord(
+                            com.olzhasstik.madplus.hub.data.LapTraceStore.all(applicationContext),
+                            trackId,
+                            carClass,
+                            it,
+                        )
+                    }
+                    mainHandler.post {
+                        if (pedalTraceLookupKey == key) {
+                            pedalTraceWorldRecordMs = recordMs
+                            pedalTraceBestTrace = best
+                        }
+                    }
+                } catch (error: Exception) {
+                    Log.w(TAG, "Unable to load the class world record for pedal trace", error)
+                }
+            }
+        } catch (error: java.util.concurrent.RejectedExecutionException) {
+            Log.w(TAG, "Unable to queue class-matched pedal trace lookup", error)
+        }
+    }
+
+    private fun worldRecordTimeMs(
+        record: com.olzhasstik.madplus.leagues.ClassRecord,
+    ): Long? {
+        record.timeMs.takeIf { it > 0L }?.let { return it }
+        val parts = record.time.split(':')
+        if (parts.size !in 1..2) return null
+        val minutes = if (parts.size == 2) parts[0].toLongOrNull() ?: return null else 0L
+        val secondsPart = parts.last()
+        val seconds = secondsPart.substringBefore('.').toLongOrNull() ?: return null
+        val fraction = secondsPart.substringAfter('.', "")
+        if (fraction.any { !it.isDigit() }) return null
+        val milliseconds = fraction.take(3)
+            .padEnd(3, '0')
+            .toLongOrNull() ?: 0L
+        if (minutes < 0L || seconds < 0L || (parts.size == 2 && seconds > 59L)) return null
+        return (minutes * 60L + seconds) * 1_000L + milliseconds
+    }
+
     private fun showLeaderboard(editMode: Boolean) {
         if (!FEATURE_HUD_LEADERBOARD) return
         if (!Settings.canDrawOverlays(this)) {
@@ -2396,48 +2508,6 @@ class MadPlusVpnService : VpnService() {
         localPlayerId = null
     }
 
-    private fun showBoostButton(editMode: Boolean = false) {
-        if (!Settings.canDrawOverlays(this)) return
-        boostButtonOverlay?.let {
-            it.setEditing(editMode)
-            it.refresh()
-            boostButtonEditing = editMode
-            MadPlusState.boostEditing = editMode
-            return
-        }
-        var overlay: BoostButtonOverlay? = null
-        try {
-            val buttonOverlay = BoostButtonOverlay(applicationContext) { active ->
-                boostActive.set(active)
-                boostGearbox.setBoostActive(active && boostEnabledState)
-            }
-            overlay = buttonOverlay
-            buttonOverlay.show(editMode)
-            boostButtonOverlay = buttonOverlay
-            boostButtonEditing = editMode
-            MadPlusState.boostEditing = editMode
-        } catch (error: Exception) {
-            Log.e(TAG, "Boost button could not be shown", error)
-            overlay?.close()
-        }
-    }
-
-    private fun setBoostEditing(editMode: Boolean) {
-        boostButtonEditing = editMode
-        boostButtonOverlay?.setEditing(editMode)
-        MadPlusState.boostEditing = editMode && boostButtonOverlay != null
-    }
-
-    private fun hideBoostButton() {
-        boostActive.set(false)
-        boostGearbox.setBoostActive(false)
-        boostGearbox.reset()
-        boostButtonOverlay?.close()
-        boostButtonOverlay = null
-        boostButtonEditing = false
-        MadPlusState.boostEditing = false
-    }
-
     private fun setLapTimerEditing(editMode: Boolean) {
         lapTimerWindow?.setEditing(editMode)
         MadPlusState.lapTimerEditing = editMode && lapTimerWindow != null
@@ -2461,13 +2531,14 @@ class MadPlusVpnService : VpnService() {
             hideProximity()
             hideLapTimer()
             hideDelta()
+            hidePedalTrace()
             hideLeaderboard()
             hideHazardHud()
             hideStartLightsHud()
-            hideBoostButton()
             MadPlusState.hudPermissionMissing = running &&
                 (hudEnabled() || radarEnabled() || proximityEnabled() || lapTimerEnabled() || deltaEnabled() ||
-                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled() || boostEnabled())
+                    pedalTraceEnabled() ||
+                    leaderboardEnabled() || hazardEnabled() || startLightsEnabled())
             return
         }
         MadPlusState.hudPermissionMissing = false
@@ -2483,13 +2554,10 @@ class MadPlusVpnService : VpnService() {
         else if (running || lapTimerWindow != null) showLapTimer(lapTimerWindow?.editing == true)
         if (!deltaEnabled()) hideDelta()
         else if (running) showDelta(editMode = false)
+        if (!pedalTraceEnabled()) hidePedalTrace()
+        else if (running) showPedalTrace(editMode = false)
         if (!leaderboardEnabled()) hideLeaderboard()
         else if (running || leaderboardWindow != null) showLeaderboard(leaderboardWindow?.editing == true)
-        if (boostEnabled() && (running || boostButtonEditing)) {
-            showBoostButton(editMode = boostButtonEditing)
-        } else {
-            hideBoostButton()
-        }
         remoteHazardState = FlagStateBus.current()
         if (!hazardEnabled()) {
             mainHandler.removeCallbacks(localChatHideRunnable)
@@ -2519,19 +2587,19 @@ class MadPlusVpnService : VpnService() {
         setProximityEditing(false)
         setLapTimerEditing(false)
         setDeltaEditing(false)
+        setPedalTraceEditing(false)
         setLeaderboardEditing(false)
         setHazardEditing(false)
         setStartLightsEditing(false)
-        setBoostEditing(false)
         if (running) syncOverlays() else {
             hideOverlay()
             hideRadar()
             hideProximity()
             hideLapTimer()
             hideDelta()
+            hidePedalTrace()
             hideLeaderboard()
             hideHazardHud()
-            hideBoostButton()
             activeStartLightsCue = null
             hideStartLightsHud()
         }
@@ -2541,9 +2609,8 @@ class MadPlusVpnService : VpnService() {
     private fun stopIfIdle() {
         if (!running && overlayView == null && radarWindow == null && proximityWindow == null &&
             lapTimerWindow == null &&
-            deltaWindow == null && leaderboardWindow == null &&
-            hazardWindow == null && startLightsWindow == null && boostButtonOverlay == null &&
-            telemetryRecorder == null
+            deltaWindow == null && pedalTraceWindow == null && leaderboardWindow == null &&
+            hazardWindow == null && startLightsWindow == null && telemetryRecorder == null
         ) stopSelf()
     }
 
@@ -2570,10 +2637,10 @@ class MadPlusVpnService : VpnService() {
             proximityWindow?.refresh()
             lapTimerWindow?.refresh()
             deltaWindow?.refresh()
+            pedalTraceWindow?.refresh()
             hazardWindow?.refresh()
             startLightsWindow?.refresh()
             leaderboardWindow?.refresh()
-            boostButtonOverlay?.refresh()
         }
     }
 
@@ -2585,10 +2652,10 @@ class MadPlusVpnService : VpnService() {
             proximityWindow?.onConfigurationChanged()
             lapTimerWindow?.onConfigurationChanged()
             deltaWindow?.onConfigurationChanged()
+            pedalTraceWindow?.onConfigurationChanged()
             leaderboardWindow?.onConfigurationChanged()
             hazardWindow?.onConfigurationChanged()
             startLightsWindow?.onConfigurationChanged()
-            boostButtonOverlay?.onConfigurationChanged()
         }
     }
 
@@ -3376,6 +3443,8 @@ class MadPlusVpnService : VpnService() {
         )
     }
 
+    // Hub ekranlari (Home, Profile, TrackDetail "Your best lap" / WR kiyasi) PB'yi
+    // TrackRecordsStore'dan okuyor; LapTracker ise kendi prefs'ine yaziyor. Ikisini burada bagliyoruz.
     private val sessionStore by lazy { com.olzhasstik.madplus.auth.SessionStore(applicationContext) }
     private val trackRecords by lazy { com.olzhasstik.madplus.hub.data.TrackRecordsStore(applicationContext) }
     @Volatile private var pbBackfillDone = false
@@ -3624,6 +3693,7 @@ class MadPlusVpnService : VpnService() {
         speedHistorySize = 0
     }
 
+    /** Copies the latest telemetry (already read into [hudFrame]) into a community HUD frame. */
     private fun fillCustomFrame(frame: CustomHudView.Frame) {
         frame.speed = hudFrame.speed
         frame.gear = hudFrame.gear
@@ -3782,6 +3852,7 @@ class MadPlusVpnService : VpnService() {
         hideHazardHud()
         stopVpn()
         lapPersistenceExecutor.shutdown()
+        pedalTraceLookupExecutor.shutdownNow()
         if (instance === this) instance = null
         super.onDestroy()
     }

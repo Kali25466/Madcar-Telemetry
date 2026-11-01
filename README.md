@@ -10,7 +10,6 @@ and synchronizes private-lobby state with the server module.
 - Android client in Kotlin and Jetpack Compose
 - Scoped UDP telemetry capture and parsing
 - HUD, lap timing, radar, leaderboard, account, and lobby features
-- Optional tap-to-toggle boost overlay and automatic short-shift gearbox
 - Server-authoritative private lobbies and flag state
 - Offline telemetry and track reconstruction tools
 - Unit tests for core account, networking, lobby, and timing logic
@@ -91,27 +90,6 @@ formats.
 Telemetry parsing depends on the current game network format and may require
 updates when the game changes. The VPN is intentionally scoped to the game
 package so unrelated device traffic is not routed through the service.
-The optional boost button switches to an aggressive automatic gear schedule;
-Enabling Boost requests one guarded downshift;
-at full throttle, Boost holds the gear until the 7,509-RPM reference redline.
-After Boost is disabled, that sequence finishes with one full-throttle redline
-upshift when possible, then returns to the game's control. Independently, an
-always-on 5,000-RPM downshift guard requests one downshift below the threshold
-and will not request another until RPM rises to 5,500, preventing repeated
-downshifts while RPM telemetry catches up. The outgoing RPM is never fabricated:
-the gearbox acts on the actual reported value, so a low-RPM gear can still rev
-to the redline and upshift, including from first gear. Stable per-gear RPM-to-speed
-samples reject downshifts predicted to exceed the reference redline or fail to
-clear the floor; without enough samples, a conservative current-RPM guard is
-used. These are generic heuristics, not measured per-car peak-power targets;
-exact power-band tuning requires the game's configured vehicle data. Shifts
-remain adjacent and are sent by rewriting the outgoing gear field; this is not
-the game's internal gear-shift procedure. Packet edits do not directly control
-the game's local vehicle physics, so velocity rewriting is not used. Boost is
-intended for solo hot-lapping, not shared races.
-The telemetry recorder can be started from Settings under Gameplay. It writes
-JSONL samples with velocity, throttle, brake, gear, RPM, boost mode, whether a
-gear rewrite occurred, and the original gear to the selected telemetry folder.
 
 Do not commit credentials, captured user traffic, generated APKs, build
 directories, or private deployment configuration.

@@ -1,7 +1,6 @@
 package com.olzhasstik.madplus.net
 
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 object TelemetryParser {
     private val NOOP_TELEMETRY: (Telemetry) -> Unit = {}
@@ -17,9 +16,6 @@ object TelemetryParser {
             steering: Float, engineRunning: Boolean, changingGear: Boolean,
             controlsValid: Boolean, isLocalPlayer: Boolean,
             senderTimeMs: Long, senderSessionId: Long,
-            boostModeActive: Boolean?,
-            boostGearRewriteApplied: Boolean?,
-            originalGear: Int?,
         )
     }
     private const val INCLUDE_RAW_HEX = false
@@ -84,106 +80,6 @@ object TelemetryParser {
     fun isMadcarPort(port: Int): Boolean =
         port == 5055 || port == 5056 || port == 5058
 
-    fun applyAutoGear(
-        payload: ByteArray,
-        payloadOffset: Int,
-        payloadLength: Int,
-        controller: AutoGearboxController,
-        nowMs: Long,
-        profileKey: String? = null,
-        maximumGearLimit: Int? = null,
-        ratioLearningKey: String? = profileKey,
-    ): Boolean {
-        if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE ||
-            payloadOffset > payload.size || payloadLength > payload.size - payloadOffset
-        ) return false
-
-        val end = payloadOffset + payloadLength
-        val commandCount = payload[payloadOffset + 3].toInt() and 0xFF
-        if (commandCount !in 1..MAX_COMMANDS) return false
-
-        var cursor = payloadOffset + ENET_HEADER_SIZE
-        repeat(commandCount) {
-            if (end - cursor < COMMAND_HEADER_SIZE) return false
-            val length = readInt32BE(payload, cursor + 4)
-            if (length < COMMAND_HEADER_SIZE || length > end - cursor) return false
-            cursor += length
-        }
-        if (cursor != end) return false
-
-        var changed = false
-        cursor = payloadOffset + ENET_HEADER_SIZE
-        repeat(commandCount) {
-            val commandStart = cursor
-            val commandLength = readInt32BE(payload, commandStart + 4)
-            val commandEnd = commandStart + commandLength
-            cursor = commandEnd
-            val commandType = payload[commandStart].toInt() and 0xFF
-            val headerSize = when (commandType) {
-                COMMAND_SEND_RELIABLE -> COMMAND_HEADER_SIZE
-                COMMAND_SEND_UNRELIABLE -> COMMAND_HEADER_SIZE + 4
-                else -> return@repeat
-            }
-            if (commandLength < headerSize) return@repeat
-            val stateStart = vehicleStateStart(
-                payload,
-                commandStart + headerSize,
-                commandEnd,
-                TX_STATE_PREFIX,
-                VEHICLE_STATE_SIZE,
-            ) ?: return@repeat
-            val stateEnd = stateStart + VEHICLE_STATE_SIZE
-            val gear = readUInt32LE(payload, stateStart + GEAR, stateEnd) ?: return@repeat
-            val rpm = readFloatLE(payload, stateStart + RPM, stateEnd) ?: return@repeat
-            val brake = readFloatLE(payload, stateStart + BRAKE, stateEnd) ?: return@repeat
-            val clutch = readFloatLE(payload, stateStart + CLUTCH, stateEnd) ?: return@repeat
-            val direction = readUInt32LE(payload, stateStart + DIRECTION, stateEnd) ?: return@repeat
-            val throttle = readFloatLE(payload, stateStart + THROTTLE, stateEnd) ?: return@repeat
-            val steering = readFloatLE(payload, stateStart + STEERING, stateEnd) ?: return@repeat
-            val velocityX = readFloatLE(payload, stateStart + VELOCITY_X, stateEnd) ?: Float.NaN
-            val velocityY = readFloatLE(payload, stateStart + VELOCITY_Y, stateEnd) ?: Float.NaN
-            val velocityZ = readFloatLE(payload, stateStart + VELOCITY_Z, stateEnd) ?: Float.NaN
-            val speedMps = if (velocityX.isFinite() && velocityY.isFinite() &&
-                velocityZ.isFinite()
-            ) {
-                sqrt(velocityX * velocityX + velocityY * velocityY + velocityZ * velocityZ)
-                    .takeIf { it.isFinite() }
-            } else {
-                null
-            }
-            val changingGear = payload[stateStart + CHANGING_GEAR].toInt() != 0
-            val engineRunning = payload[stateStart + ENGINE_RUNNING].toInt() != 0
-            if (gear !in 0..6 || !rpm.isFinite() || rpm !in 0f..MAX_WIRE_RPM ||
-                !throttle.isFinite() || throttle !in 0f..1f ||
-                !brake.isFinite() || brake !in 0f..1f ||
-                !clutch.isFinite() || clutch !in 0f..1f ||
-                !steering.isFinite() || steering !in -1f..1f || direction !in -1..1
-            ) return@repeat
-
-            val targetGear = controller.nextGear(
-                gear = gear,
-                rpm = rpm,
-                throttle = throttle,
-                brake = brake,
-                clutch = clutch,
-                steering = steering,
-                direction = direction,
-                engineRunning = engineRunning,
-                changingGear = changingGear,
-                nowMs = nowMs,
-                profileKey = profileKey,
-                maximumGearLimit = maximumGearLimit,
-                speedMps = speedMps,
-                ratioLearningKey = ratioLearningKey,
-            ) ?: return@repeat
-            if (targetGear != gear) {
-                writeUInt32LE(payload, stateStart + GEAR, targetGear)
-                changed = true
-            }
-        }
-        return changed
-    }
-
     data class Telemetry(
         val t: Long,
         val playerId: Int,
@@ -221,9 +117,6 @@ object TelemetryParser {
         val isLocalPlayer: Boolean = false,
         val senderTimeMs: Long? = null,
         val senderSessionId: Long? = null,
-        val boostModeActive: Boolean? = null,
-        val boostGearRewriteApplied: Boolean? = null,
-        val originalGear: Int? = null,
     ) {
         fun toJson(networkLatencyMs: Int? = null): String = buildString(272) {
             append("{\"t\":").append(t)
@@ -242,8 +135,6 @@ object TelemetryParser {
             velocityX?.let { append(",\"velocityX\":").append(it) }
             velocityY?.let { append(",\"velocityY\":").append(it) }
             velocityZ?.let { append(",\"velocityZ\":").append(it) }
-            wireSpeed?.let { append(",\"wireSpeedKmh\":").append(it * 3.6f) }
-            originalGear?.let { append(",\"originalGear\":").append(it) }
             angularVelocityX?.let { append(",\"angularVelocityX\":").append(it) }
             angularVelocityY?.let { append(",\"angularVelocityY\":").append(it) }
             angularVelocityZ?.let { append(",\"angularVelocityZ\":").append(it) }
@@ -259,10 +150,6 @@ object TelemetryParser {
             steering?.let { append(",\"steering\":").append(it) }
             engineRunning?.let { append(",\"engineRunning\":").append(it) }
             changingGear?.let { append(",\"changingGear\":").append(it) }
-            boostModeActive?.let { append(",\"boostModeActive\":").append(it) }
-            boostGearRewriteApplied?.let {
-                append(",\"boostGearRewriteApplied\":").append(it)
-            }
             networkLatencyMs?.takeIf { it >= 0 }?.let {
                 append(",\"networkLatencyMs\":").append(it)
             }
@@ -345,13 +232,6 @@ object TelemetryParser {
             ((data[offset + 2].toInt() and 0xFF) shl 8) or
             (data[offset + 3].toInt() and 0xFF)
 
-    private fun writeUInt32LE(data: ByteArray, offset: Int, value: Int) {
-        data[offset] = value.toByte()
-        data[offset + 1] = (value ushr 8).toByte()
-        data[offset + 2] = (value ushr 16).toByte()
-        data[offset + 3] = (value ushr 24).toByte()
-    }
-
     private fun vehicleStateStart(
         data: ByteArray,
         messageStart: Int,
@@ -398,9 +278,6 @@ object TelemetryParser {
         onRaceLap: ((RaceLapEvent) -> Unit)? = null,
         onTelemetry: PrimitiveTelemetrySink,
         isMadcarFlow: Boolean = false,
-        boostModeActive: Boolean? = null,
-        boostGearRewriteApplied: Boolean? = null,
-        originalGear: Int? = null,
     ) {
         forEachTelemetry(
             payload = payload,
@@ -413,9 +290,6 @@ object TelemetryParser {
             onTelemetry = NOOP_TELEMETRY,
             onPrimitiveTelemetry = onTelemetry,
             isMadcarFlow = isMadcarFlow,
-            boostModeActive = boostModeActive,
-            boostGearRewriteApplied = boostGearRewriteApplied,
-            originalGear = originalGear,
         )
     }
 
@@ -430,9 +304,6 @@ object TelemetryParser {
         onTelemetry: (Telemetry) -> Unit,
         onPrimitiveTelemetry: PrimitiveTelemetrySink? = null,
         isMadcarFlow: Boolean = false,
-        boostModeActive: Boolean? = null,
-        boostGearRewriteApplied: Boolean? = null,
-        originalGear: Int? = null,
     ) {
         if (payloadOffset < 0 || payloadLength < ENET_HEADER_SIZE) return
         if (payloadOffset > payload.size || payloadLength > payload.size - payloadOffset) return
@@ -586,9 +457,6 @@ object TelemetryParser {
                     steering ?: 0f, engineRunning ?: false, changingGear ?: false,
                     controlsValid, localOutbound,
                     senderTimeValue, senderSessionValue,
-                    boostModeActive,
-                    boostGearRewriteApplied,
-                    originalGear,
                 )
             } else {
                 onTelemetry(Telemetry(
@@ -604,9 +472,6 @@ object TelemetryParser {
                     handbrake = handbrakeValue, steering = steeringValue,
                     engineRunning = engineRunningValue, changingGear = changingGearValue,
                     rawHex = if (INCLUDE_RAW_HEX) payload.toHex(commandStart, commandEnd) else null,
-                    boostModeActive = boostModeActive,
-                    boostGearRewriteApplied = boostGearRewriteApplied,
-                    originalGear = originalGear,
                 ))
             }
         }
