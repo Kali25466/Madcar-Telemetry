@@ -9,13 +9,13 @@ import android.graphics.Typeface
 import android.view.View
 import com.olzhasstik.madplus.hub.data.CarCatalog
 import com.olzhasstik.madplus.hub.data.LapTrace
-import kotlin.math.max
 
 internal class PedalTraceHudView(context: Context) : View(context) {
     companion object {
         const val DESIGN_WIDTH = 720
         const val DESIGN_HEIGHT = 160
         private const val SAMPLE_COUNT = 512
+        private const val VIEWPORT_FRACTION = 0.05f
         private const val THROTTLE_COLOR = 0xFF39F56A.toInt()
         private const val BRAKE_COLOR = 0xFFFF354B.toInt()
     }
@@ -126,7 +126,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
             displayedWorldRecordMs == null -> "NO CONFIGURED WORLD RECORD"
             best == null -> "NO MAD+ TRACE AT/ABOVE WR"
             else -> "${displayedCarClass.label} · WR ${formatLap(displayedWorldRecordMs)} · " +
-                "MAD+ ${formatLap(best.lapTimeMs)}"
+                "MAD+ ${formatLap(best.lapTimeMs)} · 20×"
         }
         canvas.drawText(summary, dp(126f), dp(19f), textPaint)
         if (lapProgress.isFinite()) {
@@ -147,26 +147,43 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         canvas.drawText("100", dp(5f), graph.top + dp(3f), textPaint)
         canvas.drawText("0", dp(15f), graph.bottom, textPaint)
 
+        val viewportCenter = lapProgress.takeIf { it.isFinite() } ?: 0f
+        val viewportStart = viewportCenter - VIEWPORT_FRACTION / 2f
+        canvas.save()
+        canvas.clipRect(graph)
         best?.let { trace ->
-            drawTrace(canvas, trace.samples.size, { trace.samples[it].throttle }, 0x9939F56A.toInt(), graph)
-            drawTrace(canvas, trace.samples.size, { trace.samples[it].brake }, 0x99FF354B.toInt(), graph)
+            drawTrace(
+                canvas,
+                trace.samples.size,
+                { trace.samples[it].throttle },
+                0x9939F56A.toInt(),
+                viewportStart,
+            )
+            drawTrace(
+                canvas,
+                trace.samples.size,
+                { trace.samples[it].brake },
+                0x99FF354B.toInt(),
+                viewportStart,
+            )
         }
-        drawLiveTrace(canvas, throttleLive, THROTTLE_COLOR)
-        drawLiveTrace(canvas, brakeLive, BRAKE_COLOR)
+        drawLiveTrace(canvas, throttleLive, THROTTLE_COLOR, viewportStart)
+        drawLiveTrace(canvas, brakeLive, BRAKE_COLOR, viewportStart)
 
         if (lapProgress.isFinite()) {
-            val x = graph.left + graph.width() * lapProgress
+            val x = graph.centerX()
             cursorPaint.color = 0xCCFFFFFF.toInt()
             canvas.drawLine(x, graph.top, x, graph.bottom, cursorPaint)
             tracePaint.color = 0xFFFFFFFF.toInt()
             tracePaint.style = Paint.Style.FILL
             canvas.drawCircle(x, graph.top, dp(2.5f), tracePaint)
         }
+        canvas.restore()
 
         drawLegend(canvas, "THROTTLE", THROTTLE_COLOR, dp(16f), DESIGN_HEIGHT - dp(6f))
         drawLegend(canvas, "BRAKE", BRAKE_COLOR, dp(116f), DESIGN_HEIGHT - dp(6f))
         textPaint.color = 0xFF708084.toInt()
-        canvas.drawText("LAP DISTANCE", DESIGN_WIDTH - dp(87f), DESIGN_HEIGHT - dp(6f), textPaint)
+        canvas.drawText("5% WINDOW · 20×", DESIGN_WIDTH - dp(103f), DESIGN_HEIGHT - dp(6f), textPaint)
         canvas.restore()
     }
 
@@ -175,15 +192,23 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         count: Int,
         valueAt: (Int) -> Float,
         color: Int,
-        bounds: RectF,
+        viewportStart: Float,
     ) {
         if (count < 2) return
         val path = Path()
+        var previousIndex = -1
         for (i in 0 until count) {
-            val value = valueAt(i).takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: continue
-            val x = bounds.left + bounds.width() * i / max(1, count - 1)
-            val y = bounds.bottom - bounds.height() * value
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val value = valueAt(i).takeIf(Float::isFinite)?.coerceIn(0f, 1f)
+            if (value == null) {
+                previousIndex = -1
+                continue
+            }
+            val x = graph.left + graph.width() *
+                ((i.toFloat() / (count - 1) - viewportStart) / VIEWPORT_FRACTION)
+            val y = graph.bottom - graph.height() * value
+            if (previousIndex >= 0 && i - previousIndex <= 2) path.lineTo(x, y)
+            else path.moveTo(x, y)
+            previousIndex = i
         }
         tracePaint.color = color
         tracePaint.strokeWidth = dp(3f)
@@ -191,16 +216,22 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         canvas.drawPath(path, tracePaint)
     }
 
-    private fun drawLiveTrace(canvas: Canvas, values: FloatArray, color: Int) {
+    private fun drawLiveTrace(
+        canvas: Canvas,
+        values: FloatArray,
+        color: Int,
+        viewportStart: Float,
+    ) {
         var previousIndex = -1
         val path = Path()
         values.forEachIndexed { index, value ->
             if (!value.isFinite()) {
                 return@forEachIndexed
             }
-            val x = graph.left + graph.width() * index / (SAMPLE_COUNT - 1)
+            val x = graph.left + graph.width() *
+                ((index.toFloat() / (SAMPLE_COUNT - 1) - viewportStart) / VIEWPORT_FRACTION)
             val y = graph.bottom - graph.height() * value.coerceIn(0f, 1f)
-            if (previousIndex >= 0 && index - previousIndex <= 16) {
+            if (previousIndex >= 0 && index - previousIndex <= 2) {
                 path.lineTo(x, y)
             } else {
                 path.moveTo(x, y)
