@@ -772,7 +772,6 @@ class MadPlusVpnService : VpnService() {
                     hideLapTimer()
                     hideDelta()
                     hidePedalTrace()
-                    hidePedalTrace()
                     hideHazardHud()
                     hideLeaderboard()
                 }
@@ -1067,8 +1066,7 @@ class MadPlusVpnService : VpnService() {
         hideProximity()
         hideLapTimer()
         hideDelta()
-        
-        
+        hidePedalTrace()
         hideLeaderboard()
         hideHazardHud()
         activeStartLightsCue = null
@@ -2406,13 +2404,21 @@ class MadPlusVpnService : VpnService() {
                     val recordMs = records[trackId]
                         ?.firstOrNull { it.carClass == carClass }
                         ?.let(::worldRecordTimeMs)
-                    val best = recordMs?.let {
-                        com.olzhasstik.madplus.hub.data.bestPedalTraceAtOrSlowerThanRecord(
-                            com.olzhasstik.madplus.hub.data.LapTraceStore.all(applicationContext),
-                            trackId,
-                            carClass,
-                            it,
-                        )
+                    val best = recordMs?.let { minimumLapTimeMs ->
+                        kotlinx.coroutines.runBlocking {
+                            com.olzhasstik.madplus.hub.data.LapTraceSharing.bestBenchmark(
+                                applicationContext,
+                                trackId,
+                                carClass,
+                                minimumLapTimeMs,
+                            )
+                        }?.takeIf { benchmark ->
+                            benchmark.lapTimeMs >= minimumLapTimeMs &&
+                                benchmark.trace.trackId == trackId &&
+                                com.olzhasstik.madplus.hub.data.CarCatalog.find(
+                                    benchmark.trace.carId,
+                                )?.carClass == carClass
+                        }?.trace
                     }
                     mainHandler.post {
                         if (pedalTraceLookupKey == key) {
@@ -2421,7 +2427,7 @@ class MadPlusVpnService : VpnService() {
                         }
                     }
                 } catch (error: Exception) {
-                    Log.w(TAG, "Unable to load the class world record for pedal trace", error)
+                    Log.w(TAG, "Unable to load the community pedal trace benchmark", error)
                 }
             }
         } catch (error: java.util.concurrent.RejectedExecutionException) {

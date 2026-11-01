@@ -704,7 +704,15 @@ class LapTraceStore private constructor(mongoUri: String?, dbName: String) {
         null
     }
 
-    fun best(trackId: String, carClass: String, modded: Boolean? = null): String? {
+    fun best(
+        trackId: String,
+        carClass: String,
+        modded: Boolean? = null,
+        atOrSlowerThanMs: Long? = null,
+    ): String? {
+        require(atOrSlowerThanMs == null || atOrSlowerThanMs > 0L) {
+            "Minimum lap time must be positive"
+        }
         if (!SupportedBenchmarkTracks.contains(trackId)) return null
         val best = collection?.find(
             Filters.and(
@@ -714,6 +722,7 @@ class LapTraceStore private constructor(mongoUri: String?, dbName: String) {
                     Filters.eq("verified", true),
                     // Kesme supheli turlar topluluk benchmark'ina girmez.
                     Filters.ne("cutSuspect", true),
+                    atOrSlowerThanMs?.let { Filters.gte("lapTimeMs", it) },
                     modded?.let { Filters.eq("modded", it) },
                 ),
             ),

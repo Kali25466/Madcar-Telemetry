@@ -508,10 +508,15 @@ object LapTraceSharing {
         context: Context,
         trackId: String,
         carClass: CarCatalog.CarClass,
+        atOrSlowerThanMs: Long? = null,
     ): SharedLapTrace? = withContext(Dispatchers.IO) {
+        require(atOrSlowerThanMs == null || atOrSlowerThanMs > 0L) {
+            "World-record lap time must be positive"
+        }
         val url = "${baseUrl(context)}/v1/telemetry/lap-traces/best" +
             "?track=${URLEncoder.encode(trackId, "UTF-8")}" +
-            "&class=${URLEncoder.encode(carClass.name, "UTF-8")}"
+            "&class=${URLEncoder.encode(carClass.name, "UTF-8")}" +
+            (atOrSlowerThanMs?.let { "&atOrSlowerThanMs=$it" } ?: "")
         http.newCall(
             Request.Builder()
                 .url(url)

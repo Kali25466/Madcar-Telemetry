@@ -962,8 +962,14 @@ fun main() {
                     "0" -> false
                     else -> null
                 }
+                val atOrSlowerThanMs = call.request.queryParameters["atOrSlowerThanMs"]
+                    ?.toLongOrNull()
+                    ?.also { require(it > 0L) { "atOrSlowerThanMs must be positive" } }
+                    ?: call.request.queryParameters["atOrSlowerThanMs"]?.let {
+                        throw IllegalArgumentException("Invalid atOrSlowerThanMs")
+                    }
                 val json = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    lapTraces.best(track, carClass!!, moddedFilter)
+                    lapTraces.best(track, carClass!!, moddedFilter, atOrSlowerThanMs)
                 } ?: return@get call.respond(
                     io.ktor.http.HttpStatusCode.NotFound,
                     ErrorResponse("No validated lap trace for this track and class"),

@@ -13,8 +13,8 @@ import kotlin.math.max
 
 internal class PedalTraceHudView(context: Context) : View(context) {
     companion object {
-        const val DESIGN_WIDTH = 620
-        const val DESIGN_HEIGHT = 178
+        const val DESIGN_WIDTH = 720
+        const val DESIGN_HEIGHT = 160
         private const val SAMPLE_COUNT = 512
         private const val THROTTLE_COLOR = 0xFF39F56A.toInt()
         private const val BRAKE_COLOR = 0xFFFF354B.toInt()
@@ -24,6 +24,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
     private val brakeLive = FloatArray(SAMPLE_COUNT) { Float.NaN }
     private var bestTrace: LapTrace? = null
     private var carClass: CarCatalog.CarClass? = null
+    private var traceCarClass: CarCatalog.CarClass? = null
     private var worldRecordMs: Long? = null
     private var trackId: String? = null
     private var progress = Float.NaN
@@ -76,7 +77,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         worldRecordMs: Long?,
         currentLap: Int,
     ) {
-        if (this.trackId != trackId || currentLap != this.currentLap ||
+        if (this.trackId != trackId || this.traceCarClass != carClass || currentLap != this.currentLap ||
             (lapProgress != null && lapProgress + 0.25f < progress)
         ) {
             throttleLive.fill(Float.NaN)
@@ -86,6 +87,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         this.currentLap = currentLap
         this.bestTrace = bestTrace
         this.carClass = carClass
+        this.traceCarClass = carClass
         this.worldRecordMs = worldRecordMs
         this.throttle = throttle.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
         this.brake = brake.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0f
@@ -113,7 +115,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
         canvas.drawRoundRect(panel, dp(12f), dp(12f), borderPaint)
 
         titlePaint.color = 0xFFF2F6F5.toInt()
-        canvas.drawText("PEDAL TRACE", dp(16f), dp(21f), titlePaint)
+        canvas.drawText("PEDAL TRACE", dp(16f), dp(19f), titlePaint)
         textPaint.color = 0xFF9EADB0.toInt()
         val best = bestTrace
         val displayedCarClass = carClass
@@ -126,13 +128,13 @@ internal class PedalTraceHudView(context: Context) : View(context) {
             else -> "${displayedCarClass.label} · WR ${formatLap(displayedWorldRecordMs)} · " +
                 "MAD+ ${formatLap(best.lapTimeMs)}"
         }
-        canvas.drawText(summary, dp(126f), dp(21f), textPaint)
+        canvas.drawText(summary, dp(126f), dp(19f), textPaint)
         if (lapProgress.isFinite()) {
             textPaint.color = 0xFFDCE6E2.toInt()
-            canvas.drawText("${(lapProgress * 100f).toInt()}%", DESIGN_WIDTH - dp(34f), dp(21f), textPaint)
+            canvas.drawText("${(lapProgress * 100f).toInt()}%", DESIGN_WIDTH - dp(34f), dp(19f), textPaint)
         }
 
-        graph.set(dp(34f), dp(37f), DESIGN_WIDTH - dp(14f), DESIGN_HEIGHT - dp(31f))
+        graph.set(dp(34f), dp(28f), DESIGN_WIDTH - dp(14f), DESIGN_HEIGHT - dp(25f))
         for (line in 0..4) {
             val y = graph.bottom - graph.height() * line / 4f
             canvas.drawLine(graph.left, y, graph.right, y, gridPaint)
@@ -161,10 +163,10 @@ internal class PedalTraceHudView(context: Context) : View(context) {
             canvas.drawCircle(x, graph.top, dp(2.5f), tracePaint)
         }
 
-        drawLegend(canvas, "THROTTLE", THROTTLE_COLOR, dp(16f), DESIGN_HEIGHT - dp(9f))
-        drawLegend(canvas, "BRAKE", BRAKE_COLOR, dp(116f), DESIGN_HEIGHT - dp(9f))
+        drawLegend(canvas, "THROTTLE", THROTTLE_COLOR, dp(16f), DESIGN_HEIGHT - dp(6f))
+        drawLegend(canvas, "BRAKE", BRAKE_COLOR, dp(116f), DESIGN_HEIGHT - dp(6f))
         textPaint.color = 0xFF708084.toInt()
-        canvas.drawText("LAP DISTANCE", DESIGN_WIDTH - dp(87f), DESIGN_HEIGHT - dp(9f), textPaint)
+        canvas.drawText("LAP DISTANCE", DESIGN_WIDTH - dp(87f), DESIGN_HEIGHT - dp(6f), textPaint)
         canvas.restore()
     }
 
@@ -184,7 +186,7 @@ internal class PedalTraceHudView(context: Context) : View(context) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         tracePaint.color = color
-        tracePaint.strokeWidth = dp(2.4f)
+        tracePaint.strokeWidth = dp(3f)
         tracePaint.style = Paint.Style.STROKE
         canvas.drawPath(path, tracePaint)
     }
@@ -206,12 +208,12 @@ internal class PedalTraceHudView(context: Context) : View(context) {
             previousIndex = index
         }
         tracePaint.color = color
-        tracePaint.strokeWidth = dp(5f)
-        tracePaint.alpha = 45
+        tracePaint.strokeWidth = dp(11f)
+        tracePaint.alpha = 70
         tracePaint.style = Paint.Style.STROKE
         canvas.drawPath(path, tracePaint)
         tracePaint.alpha = 255
-        tracePaint.strokeWidth = dp(2.2f)
+        tracePaint.strokeWidth = dp(4.2f)
         canvas.drawPath(path, tracePaint)
     }
 
